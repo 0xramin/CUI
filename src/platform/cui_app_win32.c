@@ -91,6 +91,7 @@ typedef struct {
     bool gl_composed;          /* the GL pixel format keeps alpha and composes with DWM */
     struct {
         int width, height, radius;
+        bool updating;
         int inset[CUI__WIN32_MAX_CORNER];   /* how far each corner row is clipped at both ends */
     } shape;
     HANDLE timer;          /* timed waits: high resolution where Windows has it (10 1803 and later) */
@@ -218,10 +219,11 @@ static cui_window_backdrop cui__win32_set_backdrop(cui_app *app, cui_window_back
     bool always = backdrop == CUI_BACKDROP_BLUR_ALWAYS;
     bool dark = cui_get_theme_mode(app->ui) == CUI_THEME_DARK;
     MARGINS margins = {0};
+    bool layered = cui__win32_is_layered_backdrop(backdrop);
+    if (!cui__win32_set_backdrop_frame(app, layered, backdrop != CUI_BACKDROP_NONE && !layered))
+        return app->backdrop.active;   /* the previous material is still installed */
     if (app->backdrop.active == CUI_BACKDROP_BLUR_ALWAYS && !always)
         (void)cui__win32_legacy_acrylic(hwnd, false, dark);
-    bool layered = cui__win32_is_layered_backdrop(backdrop);
-    if (!cui__win32_set_backdrop_frame(app, layered, backdrop != CUI_BACKDROP_NONE && !layered)) goto opaque;
     cui__win32_dark_titlebar(hwnd, dark);
     w->frame_dark = dark;
 
@@ -452,6 +454,16 @@ static bool cui__win32_set_style(HWND hwnd, int index, LONG_PTR value) {
     return SetWindowLongPtrW(hwnd, index, value) != 0 || GetLastError() == 0;
 }
 
+/* SetWindowRgn sends position messages synchronously. Don't let a frame drawn
+ * from one of those messages try to install the region again. */
+static bool cui__win32_set_region(cui__win32 *w, HRGN region) {
+    if (w->shape.updating) return false;
+    w->shape.updating = true;
+    bool applied = SetWindowRgn(w->hwnd, region, FALSE) != 0;
+    w->shape.updating = false;
+    return applied;
+}
+
 static bool cui__win32_set_backdrop_frame(cui_app *app, bool layered, bool material) {
     cui__win32 *w = cui__w(app);
     HWND hwnd = w->hwnd;
@@ -467,8 +479,9 @@ static bool cui__win32_set_backdrop_frame(cui_app *app, bool layered, bool mater
 
     RECT before = cui__win32_frame(app, hwnd), outer;
     if (!GetWindowRect(hwnd, &outer)) return false;
-    WINDOWPLACEMENT placement = { .length = sizeof placement };
-    bool has_restore_rect = (IsZoomed(hwnd) || IsIconic(hwnd)) && GetWindowPlacement(hwnd, &placement);
+    WINDOWPLACEMENT saved = { .length = sizeof saved };
+    bool has_restore_rect = IsZoomed(hwnd) || IsIconic(hwnd);
+    if (has_restore_rect && !GetWindowPlacement(hwnd, &saved)) return false;
     if (wanted_style != style && !cui__win32_set_style(hwnd, GWL_STYLE, wanted_style)) return false;
     if (wanted_ex != ex && !cui__win32_set_style(hwnd, GWL_EXSTYLE, wanted_ex)) {
         if (wanted_style != style) (void)cui__win32_set_style(hwnd, GWL_STYLE, style);
@@ -478,19 +491,39 @@ static bool cui__win32_set_backdrop_frame(cui_app *app, bool layered, bool mater
     /* Keep the client size and position when the surrounding frame comes or goes.
      * If maximized or minimized, adjust the rectangle the window restores to. */
     RECT after = cui__win32_frame(app, hwnd);
-    RECT *r = has_restore_rect ? &placement.rcNormalPosition : &outer;
-    r->left += after.left - before.left;
-    r->top += after.top - before.top;
-    r->right += after.right - before.right;
-    r->bottom += after.bottom - before.bottom;
-    if (!layered && w->shape.radius && SetWindowRgn(hwnd, NULL, FALSE)) w->shape.radius = 0;
+    RECT target = has_restore_rect ? saved.rcNormalPosition : outer;
+    target.left += after.left - before.left;
+    target.top += after.top - before.top;
+    target.right += after.right - before.right;
+    target.bottom += after.bottom - before.bottom;
     UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+    bool placement_changed = false;
     if (has_restore_rect) {
-        SetWindowPlacement(hwnd, &placement);
         flags |= SWP_NOMOVE | SWP_NOSIZE;
+        if (!EqualRect(&target, &saved.rcNormalPosition)) {
+            WINDOWPLACEMENT placement = saved;
+            placement.rcNormalPosition = target;
+            if (!SetWindowPlacement(hwnd, &placement)) goto rollback;
+            placement_changed = true;
+        }
     }
-    SetWindowPos(hwnd, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, flags);
+    if (!SetWindowPos(hwnd, NULL, target.left, target.top, target.right - target.left, target.bottom - target.top, flags))
+        goto rollback;
+    /* Keep the old region until placement succeeds, so rollback doesn't need
+     * to recreate a region that Windows has already freed. */
+    if (!layered && w->shape.radius) {
+        if (!cui__win32_set_region(w, NULL)) goto rollback;
+        w->shape.radius = 0;
+    }
     return true;
+
+rollback:
+    /* Best effort if the HWND was destroyed during the transition. */
+    if (wanted_style != style) (void)cui__win32_set_style(hwnd, GWL_STYLE, style);
+    if (wanted_ex != ex) (void)cui__win32_set_style(hwnd, GWL_EXSTYLE, ex);
+    if (placement_changed) (void)SetWindowPlacement(hwnd, &saved);
+    (void)SetWindowPos(hwnd, NULL, outer.left, outer.top, outer.right - outer.left, outer.bottom - outer.top, flags);
+    return false;
 }
 
 /* A layered window has no visible native frame. Keep Windows' resize commands,
@@ -1091,13 +1124,12 @@ static void cui__win32_blend_pixel(uint32_t *dst, uint32_t r, uint32_t g, uint32
  * can cover pixels even where its bitmap is transparent. Use the same row
  * insets for the window region and the one-pixel outline. */
 static void cui__win32_layered_shape(cui__win32 *w, int width, int height, bool maximized) {
+    if (w->shape.updating) return;
     int radius = maximized ? 0 : CUI_MIN((int)lroundf(CUI__WIN32_CORNER_DIP * w->scale), CUI__WIN32_MAX_CORNER);
     radius = CUI_MIN(radius, (CUI_MIN(width, height) - 1) / 2);
     if (radius == w->shape.radius && (!radius || (width == w->shape.width && height == w->shape.height))) return;
     if (!radius) {
-        int old = w->shape.radius;
-        w->shape.radius = 0;
-        if (!SetWindowRgn(w->hwnd, NULL, FALSE)) w->shape.radius = old;
+        if (cui__win32_set_region(w, NULL)) w->shape.radius = 0;
         return;
     }
 
@@ -1117,11 +1149,11 @@ static void cui__win32_layered_shape(cui__win32 *w, int width, int height, bool 
     region.header = (RGNDATAHEADER){ sizeof region.header, RDH_RECTANGLES, count, bytes, { 0, 0, width, height } };
     HRGN clip = ExtCreateRegion(NULL, sizeof region.header + bytes, (const RGNDATA *)&region);
     if (!clip) return;
+    if (!cui__win32_set_region(w, clip)) { DeleteObject(clip); return; }
     w->shape.width = width;
     w->shape.height = height;
     w->shape.radius = radius;
     for (int y = 0; y < radius; y++) w->shape.inset[y] = region.runs[y].left;
-    if (!SetWindowRgn(w->hwnd, clip, FALSE)) { DeleteObject(clip); w->shape.radius = 0; }
 }
 
 static int cui__win32_layered_inset(const cui__win32 *w, int y, int height) {
