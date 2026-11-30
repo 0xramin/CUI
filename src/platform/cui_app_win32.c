@@ -205,6 +205,8 @@ static bool cui__win32_set_material(cui__win32 *w, int type) {
     return w->legacy_mica;
 }
 
+static bool cui__win32_layered(HWND hwnd) { return (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0; }
+
 static bool cui__win32_is_layered_backdrop(cui_window_backdrop backdrop) {
     return backdrop == CUI_BACKDROP_TRANSLUCENT || backdrop == CUI_BACKDROP_BLUR_ALWAYS;
 }
@@ -239,11 +241,14 @@ static cui_window_backdrop cui__win32_set_backdrop(cui_app *app, cui_window_back
     return backdrop;
 
 opaque:
-    /* A partly applied backdrop must not leave an empty transparent client area. */
+    /* Clear any partially applied material. If the frame rollback leaves a
+     * layered HWND, keep presenting with per-pixel alpha instead of GDI or a swap. */
+    if (always) (void)cui__win32_legacy_acrylic(hwnd, false, dark);
     margins = (MARGINS){0};
     (void)cui__win32_set_material(w, CUI__DWMSBT_NONE);
     DwmExtendFrameIntoClientArea(hwnd, &margins);
-    (void)cui__win32_set_backdrop_frame(app, false, false);
+    if (!cui__win32_set_backdrop_frame(app, false, false) && cui__win32_layered(hwnd))
+        return CUI_BACKDROP_TRANSLUCENT;
     return CUI_BACKDROP_NONE;
 }
 
@@ -440,8 +445,6 @@ static RECT cui__win32_frame_at(bool title_bar, DWORD style, UINT dpi) {
     }
     return r;
 }
-
-static bool cui__win32_layered(HWND hwnd) { return (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0; }
 
 /* The frame around the window's content at its DPI, in the normal state. */
 static RECT cui__win32_frame(cui_app *app, HWND hwnd) {
