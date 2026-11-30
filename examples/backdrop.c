@@ -51,21 +51,19 @@ static cui_window_backdrop cui__backdrop_from_env(void) {
 }
 
 int main(void) {
-    cui_window_backdrop current = cui__backdrop_from_env();
-    cui_app *app = cui_app_create(&(cui_app_desc){
+    cui_window_backdrop requested = cui__backdrop_from_env();
+    cui_app *app = cui_app_create_with_backdrop(&(cui_app_desc){
         .title = "CUI backdrop",
         .width = 540,
         .height = 420,
-        .backdrop = current,
-        .opacity = 191,
         .follow_system_theme = true,
-    });
+    }, requested, 191);
     if (!app) return 1;
-    current = cui_app_backdrop(app);   /* the mode in use if the platform fell back */
+    cui_window_backdrop current = cui_app_backdrop(app);   /* the role in use after fallback */
     float opacity = 191;
     while (cui_app_frame(app)) {
         cui_ctx *ui = cui_app_ui(app);
-        cui_window_backdrop next = current;
+        cui_window_backdrop next = -1;   /* no selection this frame */
         if (cui_key_pressed(ui, CUI_KEY_1)) next = CUI_BACKDROP_WINDOW;
         if (cui_key_pressed(ui, CUI_KEY_2)) next = CUI_BACKDROP_SIDEBAR;
         if (cui_key_pressed(ui, CUI_KEY_3)) next = CUI_BACKDROP_POPOVER;
@@ -95,11 +93,14 @@ int main(void) {
             }
             if (cui_button(ui, "Opaque", .variant = cui__mode_variant(current, CUI_BACKDROP_NONE)))
                 next = CUI_BACKDROP_NONE;
-            if (next != current) {
-                current = next;
-                if (!cui_app_set_backdrop(app, current)) current = cui_app_backdrop(app);
+            if (next >= 0) {
+                requested = next;
+                (void)cui_app_set_backdrop(app, requested);
+                current = cui_app_backdrop(app);
             }
             cui_textf(ui, "Current: %s (press 1-7)", cui__backdrop_name(current));
+            if (requested != current)
+                cui_textf(ui, "%s is not available for this window.", cui__backdrop_name(requested));
             if (current == CUI_BACKDROP_TRANSLUCENT) {
                 cui_slider(ui, "Opacity", &opacity, 0, 255, .format = "%.0f");
                 cui_app_set_opacity(app, (uint8_t)opacity);
@@ -107,7 +108,6 @@ int main(void) {
             if (cui__layered_backdrop(current)) {
                 cui_secondary(ui, "This mode uses a layered window: Windows draws no title bar, border or shadow for it. Switch to another mode for the system title bar; Alt+F4 closes the window.");
             }
-            cui_secondary(ui, "A backend without the material keeps the window opaque.");
         }
     }
     cui_app_destroy(app);

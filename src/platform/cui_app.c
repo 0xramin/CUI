@@ -42,10 +42,20 @@ static void cui__app_make_software(cui_app *app) {
     cui_set_renderer(app->ui, &iface);
 }
 
+static bool cui__app_known_backdrop(cui_window_backdrop role) {
+    return role >= CUI_BACKDROP_NONE && role <= CUI_BACKDROP_POPOVER;
+}
+
 cui_app *cui_app_create(const cui_app_desc *desc) {
+    return cui_app_create_with_backdrop(desc, CUI_BACKDROP_NONE, 0);
+}
+
+cui_app *cui_app_create_with_backdrop(const cui_app_desc *desc, cui_window_backdrop backdrop, uint8_t opacity) {
     cui_app *app = calloc(1, sizeof *app);
     if (!app) return NULL;
     if (desc) app->desc = *desc;
+    app->backdrop.initial = cui__app_known_backdrop(backdrop) ? backdrop : CUI_BACKDROP_NONE;
+    app->backdrop.opacity = opacity;
     cui_app_desc *d = &app->desc;
     if (!d->title) d->title = "CUI";
     snprintf(app->title, sizeof app->title, "%s", d->title);
@@ -134,9 +144,8 @@ cui_app *cui_app_create(const cui_app_desc *desc) {
         if (d->renderer == CUI_RENDERER_OPENGL) fprintf(stderr, "cui: OpenGL unavailable, using the software renderer\n");
         cui__app_make_software(app);
     }
-    /* Apply the backdrop now that the renderer is known: a GPU swapchain or an
-     * uncomposed GL surface cannot show it, and the setter reports the fallback. */
-    (void)cui__plat_set_backdrop(app, d->backdrop);
+    /* Apply before showing the window, now that the backend knows the renderer. */
+    (void)cui_app_set_backdrop(app, app->backdrop.initial);
     cui_platform_iface pi;
     memset(&pi, 0, sizeof pi);
     pi.user = app;
@@ -204,25 +213,31 @@ void cui_app_set_title(cui_app *app, const char *title) {
     cui_request_redraw(app->ui);
 }
 
-bool cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
+uint8_t cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
     app = cui__app_or_current(app);
-    if (!app) return false;
-    if (app->desc.backdrop == backdrop) return true;
-    app->desc.backdrop = backdrop;
-    return cui__plat_set_backdrop(app, backdrop);
+    if (!app || !cui__app_known_backdrop(backdrop)) return 0;
+    if (backdrop == app->backdrop.active) return 1;
+    if (!app->backdrop.apply) return 0;   /* an opaque-only backend starts and stays at NONE */
+    cui_window_backdrop applied = app->backdrop.apply(app, backdrop);
+    app->backdrop.active = applied;
+    uint8_t alpha = applied == CUI_BACKDROP_NONE ? 255 : applied == CUI_BACKDROP_TRANSLUCENT ? app->backdrop.opacity : 0;
+    cui__set_background_alpha(app->ui, alpha, applied != CUI_BACKDROP_NONE);
+    app->force_present = true;   /* even a failed switch can change native presentation state */
+    cui_request_redraw(app->ui);
+    return applied == backdrop;
 }
 
 cui_window_backdrop cui_app_backdrop(cui_app *app) {
     app = cui__app_or_current(app);
-    return app ? app->desc.backdrop : CUI_BACKDROP_NONE;
+    return app ? app->backdrop.active : CUI_BACKDROP_NONE;
 }
 
 void cui_app_set_opacity(cui_app *app, uint8_t opacity) {
     app = cui__app_or_current(app);
-    if (!app || app->desc.opacity == opacity) return;
-    app->desc.opacity = opacity;
-    if (app->desc.backdrop == CUI_BACKDROP_TRANSLUCENT)
-        (void)cui__plat_set_backdrop(app, app->desc.backdrop);
+    if (!app || app->backdrop.opacity == opacity) return;
+    app->backdrop.opacity = opacity;
+    if (app->backdrop.active == CUI_BACKDROP_TRANSLUCENT)
+        cui__set_background_alpha(app->ui, opacity, true);
 }
 
 void cui_app_set_size(cui_app *app, int w, int h) { app = cui__app_or_current(app); if (app) cui__plat_set_size(app, w, h); }
@@ -388,7 +403,12 @@ void cui__app_live_frame(cui_app *app) {
 }
 
 int cui_app_run(const cui_app_desc *desc, void (*frame)(cui_ctx *ui, void *user), void *user) {
-    cui_app *app = cui_app_create(desc);
+    return cui_app_run_with_backdrop(desc, CUI_BACKDROP_NONE, 0, frame, user);
+}
+
+int cui_app_run_with_backdrop(const cui_app_desc *desc, cui_window_backdrop backdrop, uint8_t opacity,
+                              void (*frame)(cui_ctx *ui, void *user), void *user) {
+    cui_app *app = cui_app_create_with_backdrop(desc, backdrop, opacity);
     if (!app) return 1;
     app->frame_cb = frame;
     app->frame_user = user;

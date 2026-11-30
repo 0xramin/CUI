@@ -9,6 +9,14 @@
 struct cui_app {
     cui_ctx *ui;
     cui_app_desc desc;
+    struct {
+        cui_window_backdrop initial;   /* requested at creation; the backend may choose an alpha-capable surface */
+        cui_window_backdrop active;
+        uint8_t opacity;                /* used only by TRANSLUCENT */
+        /* Optional: switch the native window and return the role actually applied (NONE on
+         * opaque fallback). The shared loop sets the clear alpha and schedules presentation. */
+        cui_window_backdrop (*apply)(cui_app *app, cui_window_backdrop role);
+    } backdrop;
     char title[256];
     cui_gl_renderer *gl;
     cui_sw_renderer *sw;
@@ -54,7 +62,6 @@ bool cui__plat_present_part(cui_app *app, const void *bgra, int w, int h, int st
 void cui__plat_wait(cui_app *app, double timeout);   /* < 0 waits for the next event */
 void cui__plat_metrics(cui_app *app, float *w, float *h, float *scale, int *fb_w, int *fb_h);
 void cui__plat_set_title(cui_app *app, const char *title);
-bool cui__plat_set_backdrop(cui_app *app, cui_window_backdrop backdrop);   /* false when it fell back; app->desc.backdrop is then the mode in use */
 void cui__plat_set_size(cui_app *app, int w, int h);
 void cui__plat_show(cui_app *app);
 void *cui__plat_native(cui_app *app);

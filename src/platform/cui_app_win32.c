@@ -76,8 +76,7 @@ typedef struct {
     bool in_size_move;
     double transition_until;   /* a DWM maximize, minimize or restore animation runs until then */
     bool swap_fast, vsync;     /* the swap interval is 0 for that animation; vsync as the app asked */
-    cui_window_backdrop backdrop;   /* the material last applied to the window */
-    uint8_t opacity;      /* the background opacity last applied to the window */
+    bool legacy_mica;      /* the window has the Windows 11 21H2 Mica attribute set */
     PFN_wglSwapIntervalEXT set_swap_interval;
     BITMAPINFO bmi;
     HBITMAP alpha_bitmap;      /* 32-bpp DIB section used to present with alpha over a system backdrop */
@@ -189,89 +188,68 @@ static bool cui__win32_legacy_acrylic(HWND hwnd, bool enable, bool dark) {
     return set(hwnd, &data) != FALSE;
 }
 
-static bool cui__win32_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
-    cui__win32 *w = cui__w(app);
-    if (!w || !w->hwnd || !app->ui) return false;
-    cui_window_backdrop requested = backdrop;
-    /* The GPU swapchain is opaque, and a GL surface without a composed pixel format
-     * cannot keep the frame's alpha: keep the window opaque and report the fallback. */
-    bool unsupported = backdrop != CUI_BACKDROP_NONE && (app->gpu || (app->gl && !w->gl_composed));
-    if (unsupported) backdrop = CUI_BACKDROP_NONE;
-    if (!unsupported && backdrop == w->backdrop &&
-        (backdrop != CUI_BACKDROP_TRANSLUCENT || app->desc.opacity == w->opacity)) return true;
-    HWND hwnd = w->hwnd;
-    cui_window_backdrop applied = backdrop;
-    bool always = backdrop == CUI_BACKDROP_BLUR_ALWAYS;
-    bool translucent = backdrop == CUI_BACKDROP_TRANSLUCENT;
-    bool material = backdrop == CUI_BACKDROP_WINDOW || backdrop == CUI_BACKDROP_SIDEBAR ||
-                    backdrop == CUI_BACKDROP_POPOVER || backdrop == CUI_BACKDROP_BLUR || always;
-    bool layered = always || translucent;
-    bool extend = material || translucent;
-
-    /* A translucent background and the always-on blur need a layered window for
-     * per-pixel alpha. The window, sidebar and popover materials stay ordinary
-     * windows with the system title bar; a layered window has none. */
+static bool cui__win32_set_layered(HWND hwnd, bool layered) {
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-    LONG_PTR wanted = ex & ~(LONG_PTR)WS_EX_LAYERED;
-    if (layered) wanted |= WS_EX_LAYERED;
-    if (wanted != ex) {
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
-        SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    LONG_PTR wanted = layered ? ex | WS_EX_LAYERED : ex & ~(LONG_PTR)WS_EX_LAYERED;
+    if (wanted == ex) return true;
+    SetLastError(0);   /* zero can be the previous style, not an error */
+    if (!SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted) && GetLastError()) return false;
+    SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    return true;
+}
+
+static bool cui__win32_set_material(cui__win32 *w, int type) {
+    if (w->legacy_mica && type != CUI__DWMSBT_MAINWINDOW) {
+        /* Reset the attribute itself: removing the glass margins does not disable Mica. */
+        BOOL mica = FALSE;
+        if (SUCCEEDED(DwmSetWindowAttribute(w->hwnd, CUI__DWMWA_MICA_EFFECT, &mica, sizeof mica)))
+            w->legacy_mica = false;
     }
-    cui__win32_dark_titlebar(hwnd, cui_get_theme_mode(app->ui) == CUI_THEME_DARK);
+    if (SUCCEEDED(DwmSetWindowAttribute(w->hwnd, CUI__DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof type))) return true;
+    if (type != CUI__DWMSBT_MAINWINDOW) return type == CUI__DWMSBT_NONE;
+    BOOL mica = TRUE;   /* Windows 11 21H2, before SYSTEMBACKDROP_TYPE */
+    w->legacy_mica = SUCCEEDED(DwmSetWindowAttribute(w->hwnd, CUI__DWMWA_MICA_EFFECT, &mica, sizeof mica));
+    return w->legacy_mica;
+}
+
+static bool cui__win32_is_layered_backdrop(cui_window_backdrop backdrop) {
+    return backdrop == CUI_BACKDROP_TRANSLUCENT || backdrop == CUI_BACKDROP_BLUR_ALWAYS;
+}
+
+static cui_window_backdrop cui__win32_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
+    cui__win32 *w = cui__w(app);
+    /* An opaque swapchain or GL format cannot preserve the frame's alpha. */
+    if (app->gpu || (app->gl && !w->gl_composed)) backdrop = CUI_BACKDROP_NONE;
+    if (backdrop == app->backdrop.active) return backdrop;
+
+    HWND hwnd = w->hwnd;
+    bool always = backdrop == CUI_BACKDROP_BLUR_ALWAYS;
+    bool dark = cui_get_theme_mode(app->ui) == CUI_THEME_DARK;
+    MARGINS margins = {0};
+    if (app->backdrop.active == CUI_BACKDROP_BLUR_ALWAYS && !always)
+        (void)cui__win32_legacy_acrylic(hwnd, false, dark);
+    if (!cui__win32_set_layered(hwnd, cui__win32_is_layered_backdrop(backdrop))) goto opaque;
+    cui__win32_dark_titlebar(hwnd, dark);
+    w->frame_dark = dark;
 
     int type = CUI__DWMSBT_NONE;
     if (backdrop == CUI_BACKDROP_WINDOW) type = CUI__DWMSBT_MAINWINDOW;
     else if (backdrop == CUI_BACKDROP_SIDEBAR) type = CUI__DWMSBT_TABBEDWINDOW;
     else if (backdrop == CUI_BACKDROP_POPOVER || backdrop == CUI_BACKDROP_BLUR) type = CUI__DWMSBT_TRANSIENTWINDOW;
-    MARGINS margins;
-    memset(&margins, 0, sizeof margins);
-    if (extend) margins.cxLeftWidth = margins.cxRightWidth = margins.cyTopHeight = margins.cyBottomHeight = -1;
-    DwmExtendFrameIntoClientArea(hwnd, &margins);
-    bool accent_ok = true;
-    if (always) accent_ok = cui__win32_legacy_acrylic(hwnd, true, cui_get_theme_mode(app->ui) == CUI_THEME_DARK);
-    else (void)cui__win32_legacy_acrylic(hwnd, false, cui_get_theme_mode(app->ui) == CUI_THEME_DARK);
-    HRESULT hr = DwmSetWindowAttribute(hwnd, CUI__DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof type);
-    bool material_ok = SUCCEEDED(hr);
-    if (!material_ok && backdrop == CUI_BACKDROP_WINDOW) {
-        BOOL mica = TRUE;   /* Windows 11 21H2, before SYSTEMBACKDROP_TYPE */
-        material_ok = SUCCEEDED(DwmSetWindowAttribute(hwnd, CUI__DWMWA_MICA_EFFECT, &mica, sizeof mica));
-    }
-    if (!material_ok && material && !always) {
-        /* Before Windows 11 22H2 the system has no such material: keep the window usable
-         * and opaque instead of leaving a transparent client area with nothing behind it. */
-        memset(&margins, 0, sizeof margins);
-        DwmExtendFrameIntoClientArea(hwnd, &margins);
-        material = false;
-        applied = CUI_BACKDROP_NONE;
-    }
-    if (always && !accent_ok) {
-        /* SetWindowCompositionAttribute is unavailable: keep the window opaque. */
-        memset(&margins, 0, sizeof margins);
-        DwmExtendFrameIntoClientArea(hwnd, &margins);
-        ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        if (ex & WS_EX_LAYERED) {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & ~(LONG_PTR)WS_EX_LAYERED);
-            SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        }
-        material = false;
-        applied = CUI_BACKDROP_NONE;
-        always = false;
-    }
-    uint8_t alpha = 255;
-    if (material) alpha = 0;   /* the material or the always-on blur is the background */
-    else if (translucent) alpha = app->desc.opacity;
-    w->backdrop = applied;
-    w->opacity = app->desc.opacity;
-    app->desc.backdrop = applied;
-    cui__set_background_alpha(app->ui, alpha, applied != CUI_BACKDROP_NONE);
-    app->force_present = true;   /* the presentation path may change; submit the frame even when its pixels are unchanged */
-    cui_request_redraw(app->ui);   /* a mode change must repaint the frame, even when the alpha flag stays on */
-    return applied == requested;
-}
+    if (backdrop != CUI_BACKDROP_NONE)
+        margins.cxLeftWidth = margins.cxRightWidth = margins.cyTopHeight = margins.cyBottomHeight = -1;
+    HRESULT extended = DwmExtendFrameIntoClientArea(hwnd, &margins);
+    if ((type != CUI__DWMSBT_NONE && FAILED(extended)) || !cui__win32_set_material(w, type)) goto opaque;
+    if (always && !cui__win32_legacy_acrylic(hwnd, true, dark)) goto opaque;
+    return backdrop;
 
-bool cui__plat_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
-    return cui__win32_set_backdrop(app, backdrop);
+opaque:
+    /* A partly applied backdrop must not leave an empty transparent client area. */
+    margins = (MARGINS){0};
+    (void)cui__win32_set_material(w, CUI__DWMSBT_NONE);
+    DwmExtendFrameIntoClientArea(hwnd, &margins);
+    (void)cui__win32_set_layered(hwnd, false);
+    return CUI_BACKDROP_NONE;
 }
 
 /* The system's title bar and frame follow the app's theme: also when the app switches it with
@@ -282,7 +260,8 @@ static void cui__win32_sync_frame_theme(cui_app *app) {
     if (!w || !w->hwnd || dark == w->frame_dark) return;
     w->frame_dark = dark;
     cui__win32_dark_titlebar(w->hwnd, dark != 0);
-    (void)cui__win32_legacy_acrylic(w->hwnd, w->backdrop == CUI_BACKDROP_BLUR_ALWAYS, dark != 0);
+    if (app->backdrop.active == CUI_BACKDROP_BLUR_ALWAYS)
+        (void)cui__win32_legacy_acrylic(w->hwnd, true, dark != 0);
 }
 
 static int cui__win32_mods(void) {
@@ -818,6 +797,7 @@ bool cui__plat_init(cui_app *app) {
     pi.window_frame = cui__app_window_frame;
     pi.window_button = cui__app_window_button;
     cui_set_platform(app->ui, &pi);
+    app->backdrop.apply = cui__win32_set_backdrop;
     return true;
 }
 
@@ -874,7 +854,7 @@ bool cui__plat_gl_create(cui_app *app, bool vsync) {
     PIXELFORMATDESCRIPTOR chosen;
     w->gl_composed = DescribePixelFormat(w->hdc, pf, sizeof chosen, &chosen) &&
                      (chosen.dwFlags & PFD_SUPPORT_COMPOSITION) && chosen.cAlphaBits > 0;
-    if (app->desc.backdrop != CUI_BACKDROP_NONE && !w->gl_composed) return false;
+    if (app->backdrop.initial != CUI_BACKDROP_NONE && !w->gl_composed) return false;
     if (!SetPixelFormat(w->hdc, pf, &pfd)) return false;
     HGLRC legacy = wglCreateContext(w->hdc);
     if (!legacy) return false;
@@ -904,7 +884,7 @@ void cui__plat_gl_swap(cui_app *app) {
         app->present_fast = false;
         cui_request_redraw(app->ui);
     }
-    if ((w->backdrop == CUI_BACKDROP_BLUR_ALWAYS || w->backdrop == CUI_BACKDROP_TRANSLUCENT) && app->gl) {
+    if (cui__win32_is_layered_backdrop(app->backdrop.active)) {
         /* A layered window cannot show the swap chain directly: read the frame
          * back, swap RGBA to BGRA, and hand it to UpdateLayeredWindow in place
          * of the swap. The frame is already premultiplied. */
@@ -1029,7 +1009,7 @@ static bool cui__win32_present_layered(cui_app *app, const void *bgra, int width
     if (!cui__win32_layered_geometry(w, &ox, &oy, &ww, &wh)) return false;
     if (!cui__win32_alpha_dib(app, ww, wh)) return false;
     uint32_t *bits = w->alpha_bits;
-    uint32_t tint = w->backdrop == CUI_BACKDROP_TRANSLUCENT ? w->opacity : 0;
+    uint32_t tint = app->backdrop.active == CUI_BACKDROP_TRANSLUCENT ? app->backdrop.opacity : 0;
     /* The border around the frame uses the frame's own clear color, so it blends
      * with the background instead of showing as a band. */
     cui_color background = app->ui->theme.colors[CUI_TOKEN_BACKGROUND];
@@ -1079,7 +1059,7 @@ static bool cui__win32_present_layered(cui_app *app, const void *bgra, int width
 
 void cui__plat_present(cui_app *app, const void *bgra, int width, int height, int stride) {
     cui__win32 *w = cui__w(app);
-    if (w->backdrop == CUI_BACKDROP_BLUR_ALWAYS || w->backdrop == CUI_BACKDROP_TRANSLUCENT) {
+    if (cui__win32_is_layered_backdrop(app->backdrop.active)) {
         if (!cui__win32_present_layered(app, bgra, width, height, stride))
             (void)cui__win32_present_layered(app, bgra, width, height, stride);   /* one retry: the first frame can race the style change */
         return;

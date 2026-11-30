@@ -1582,11 +1582,6 @@ void cui__plat_set_title(cui_app *app, const char *title) {
     wl_display_flush(w->dpy);
 }
 
-bool cui__plat_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
-    if (app && backdrop != CUI_BACKDROP_NONE) app->desc.backdrop = CUI_BACKDROP_NONE;   /* no window material on this backend yet */
-    return backdrop == CUI_BACKDROP_NONE;
-}
-
 void cui__plat_set_size(cui_app *app, int width, int height) {
     cui__wl *w = cui__wl_of(app);
     if (w->maximized || w->fullscreen || w->tiled || width < 1 || height < 1) return;   /* the compositor's size holds */

@@ -71,6 +71,8 @@ if (cui_button(ui, "Minimize")) cui_app_minimize(NULL);
 if (cui_app_window_state(NULL) == CUI_WINDOW_MAXIMIZED && cui_button(ui, "Restore")) cui_app_restore(NULL);
 ```
 
+For a translucent or system-material background, use `cui_app_create_with_backdrop` or `cui_app_run_with_backdrop`, or switch at runtime with `cui_app_set_backdrop`. See [Window backgrounds](platform.md#window-backgrounds) for the roles and fallbacks.
+
 ### Reopen where it was
 
 Save `cui_app_placement` before the window closes and hand it back as `cui_app_desc.placement`. The window then opens with the size and place it had, and maximized if it was:
