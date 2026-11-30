@@ -467,6 +467,12 @@ static bool cui__win32_set_region(cui__win32 *w, HRGN region) {
     return applied;
 }
 
+/* A backdrop change moves the content rectangle: from an ordinary window with
+ * frame bands to one that fills its bounds, or back. Relying on WM_NCCALCSIZE
+ * leaves DWM recomposing from stale pixels, which flashes and can show stale
+ * bars; resize the window instead, keeping the style's sizing metrics and
+ * adjusting the outer size by the frame difference that style implies. */
+
 static bool cui__win32_set_backdrop_frame(cui_app *app, bool layered, bool material) {
     cui__win32 *w = cui__w(app);
     HWND hwnd = w->hwnd;
@@ -480,6 +486,9 @@ static bool cui__win32_set_backdrop_frame(cui_app *app, bool layered, bool mater
     LONG_PTR wanted_ex = layered ? ex | WS_EX_LAYERED : ex & ~(LONG_PTR)WS_EX_LAYERED;
     if (wanted_style == style && wanted_ex == ex) return true;
 
+    /* DWM recomposes a frame change from stale client pixels: present the last
+     * frame before it does, so the transition shows what the app last drew. */
+    cui__app_render(app);
     RECT before = cui__win32_frame(app, hwnd), outer;
     if (!GetWindowRect(hwnd, &outer)) return false;
     WINDOWPLACEMENT saved = { .length = sizeof saved };
@@ -510,14 +519,12 @@ static bool cui__win32_set_backdrop_frame(cui_app *app, bool layered, bool mater
             placement_changed = true;
         }
     }
-    if (!SetWindowPos(hwnd, NULL, target.left, target.top, target.right - target.left, target.bottom - target.top, flags))
-        goto rollback;
-    /* Keep the old region until placement succeeds, so rollback doesn't need
-     * to recreate a region that Windows has already freed. */
     if (!layered && w->shape.radius) {
         if (!cui__win32_set_region(w, NULL)) goto rollback;
         w->shape.radius = 0;
     }
+    if (!SetWindowPos(hwnd, NULL, target.left, target.top, target.right - target.left, target.bottom - target.top, flags))
+        goto rollback;
     return true;
 
 rollback:
