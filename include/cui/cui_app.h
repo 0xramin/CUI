@@ -54,7 +54,8 @@ typedef enum cui_window_state {
  * opaque. The background is transparent where the material shows; the components
  * stay opaque. CUI_BACKDROP_TRANSLUCENT and CUI_BACKDROP_BLUR_ALWAYS need a
  * per-pixel layered window on Windows, with no system title bar, border or
- * shadow: set custom_title_bar and draw cui_title_bar for a title bar there.
+ * shadow. They fill their bounds, with rounded corners when not maximized.
+ * Set custom_title_bar and draw cui_title_bar for a title bar there.
  * Use a fixed-width type so bindings need not match a compiler's enum ABI. */
 typedef int32_t cui_window_backdrop;
 enum {

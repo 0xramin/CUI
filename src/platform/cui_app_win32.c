@@ -60,6 +60,8 @@ typedef HANDLE (WINAPI *PFN_CreateWaitableTimerExW)(LPSECURITY_ATTRIBUTES, LPCWS
 #define WGL_CONTEXT_PROFILE_MASK_ARB_ 0x9126
 #define WGL_CONTEXT_CORE_PROFILE_BIT_ARB_ 0x0001
 
+enum { CUI__WIN32_CORNER_DIP = 8, CUI__WIN32_MAX_CORNER = 64 };
+
 typedef struct {
     HWND hwnd;
     HDC hdc;
@@ -87,6 +89,10 @@ typedef struct {
     uint8_t *scratch;          /* a GL frame read back for a layered window */
     size_t scratch_size;
     bool gl_composed;          /* the GL pixel format keeps alpha and composes with DWM */
+    struct {
+        int width, height, radius;
+        int inset[CUI__WIN32_MAX_CORNER];   /* how far each corner row is clipped at both ends */
+    } shape;
     HANDLE timer;          /* timed waits: high resolution where Windows has it (10 1803 and later) */
     int frame_dark;        /* the theme the system's frame was last set to: 1 dark, 0 light, -1 not yet */
 } cui__win32;
@@ -101,6 +107,7 @@ static void cui__win32_alpha_dib_release(cui__win32 *w);
 static uint8_t *cui__win32_scratch(cui__win32 *w, size_t size);
 static bool cui__win32_alpha_dib(cui_app *app, int width, int height);
 static bool cui__win32_present_layered(cui_app *app, const void *bgra, int width, int height, int stride);
+static bool cui__win32_set_backdrop_frame(cui_app *app, bool layered, bool material);
 
 double cui__plat_now(void) {
     static LARGE_INTEGER freq;
@@ -158,13 +165,8 @@ static void cui__win32_dark_titlebar(HWND hwnd, bool dark) {
     if (FAILED(DwmSetWindowAttribute(hwnd, 20, &v, sizeof v))) DwmSetWindowAttribute(hwnd, 19, &v, sizeof v);
 }
 
-/* A system backdrop paints behind the whole window, but it is only visible where the
- * window has no pixels of its own. Every backdrop mode extends the DWM frame over the
- * client area and clears the frame background to the alpha the mode asks for (0 for
- * the materials and the always-on blur, `opacity` for the translucent mode);
- * cui__plat_present keeps that alpha when it puts a software frame on screen, and the
- * OpenGL surface is composed with it. The translucent and always-on blur modes use a
- * layered window, which Windows gives no system title bar; the others keep it. */
+/* An Acrylic accent, unlike the system backdrop types, can keep blurring when
+ * unfocused. It uses the same layered presentation as translucency. */
 static bool cui__win32_legacy_acrylic(HWND hwnd, bool enable, bool dark) {
     static PFN_SetWindowCompositionAttribute set;
     static bool tried;
@@ -186,16 +188,6 @@ static bool cui__win32_legacy_acrylic(HWND hwnd, bool enable, bool dark) {
     data.data = &accent;
     data.size = sizeof accent;
     return set(hwnd, &data) != FALSE;
-}
-
-static bool cui__win32_set_layered(HWND hwnd, bool layered) {
-    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-    LONG_PTR wanted = layered ? ex | WS_EX_LAYERED : ex & ~(LONG_PTR)WS_EX_LAYERED;
-    if (wanted == ex) return true;
-    SetLastError(0);   /* zero can be the previous style, not an error */
-    if (!SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted) && GetLastError()) return false;
-    SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-    return true;
 }
 
 static bool cui__win32_set_material(cui__win32 *w, int type) {
@@ -228,7 +220,8 @@ static cui_window_backdrop cui__win32_set_backdrop(cui_app *app, cui_window_back
     MARGINS margins = {0};
     if (app->backdrop.active == CUI_BACKDROP_BLUR_ALWAYS && !always)
         (void)cui__win32_legacy_acrylic(hwnd, false, dark);
-    if (!cui__win32_set_layered(hwnd, cui__win32_is_layered_backdrop(backdrop))) goto opaque;
+    bool layered = cui__win32_is_layered_backdrop(backdrop);
+    if (!cui__win32_set_backdrop_frame(app, layered, backdrop != CUI_BACKDROP_NONE && !layered)) goto opaque;
     cui__win32_dark_titlebar(hwnd, dark);
     w->frame_dark = dark;
 
@@ -248,7 +241,7 @@ opaque:
     margins = (MARGINS){0};
     (void)cui__win32_set_material(w, CUI__DWMSBT_NONE);
     DwmExtendFrameIntoClientArea(hwnd, &margins);
-    (void)cui__win32_set_layered(hwnd, false);
+    (void)cui__win32_set_backdrop_frame(app, false, false);
     return CUI_BACKDROP_NONE;
 }
 
@@ -446,9 +439,75 @@ static RECT cui__win32_frame_at(bool title_bar, DWORD style, UINT dpi) {
     return r;
 }
 
-/* The frame around the window's content at its DPI. */
+static bool cui__win32_layered(HWND hwnd) { return (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0; }
+
+/* The frame around the window's content at its DPI, in the normal state. */
 static RECT cui__win32_frame(cui_app *app, HWND hwnd) {
+    if (cui__win32_layered(hwnd)) return (RECT){0};
     return cui__win32_frame_at(app->title_bar, (DWORD)GetWindowLongW(hwnd, GWL_STYLE), cui__win32_dpi(hwnd));
+}
+
+static bool cui__win32_set_style(HWND hwnd, int index, LONG_PTR value) {
+    SetLastError(0);   /* zero can be the previous style, not an error */
+    return SetWindowLongPtrW(hwnd, index, value) != 0 || GetLastError() == 0;
+}
+
+static bool cui__win32_set_backdrop_frame(cui_app *app, bool layered, bool material) {
+    cui__win32 *w = cui__w(app);
+    HWND hwnd = w->hwnd;
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    /* Full-window glass can make DWM paint a caption even though WM_NCCALCSIZE
+     * left it no space. WS_CAPTION is WS_DLGFRAME | WS_BORDER; keep just the
+     * dialog-frame bit to retain the same sizing metrics without a caption. */
+    LONG_PTR wanted_style = style;
+    if (app->title_bar) wanted_style = material ? style & ~(LONG_PTR)WS_BORDER : style | WS_CAPTION;
+    LONG_PTR wanted_ex = layered ? ex | WS_EX_LAYERED : ex & ~(LONG_PTR)WS_EX_LAYERED;
+    if (wanted_style == style && wanted_ex == ex) return true;
+
+    RECT before = cui__win32_frame(app, hwnd), outer;
+    if (!GetWindowRect(hwnd, &outer)) return false;
+    WINDOWPLACEMENT placement = { .length = sizeof placement };
+    bool has_restore_rect = (IsZoomed(hwnd) || IsIconic(hwnd)) && GetWindowPlacement(hwnd, &placement);
+    if (wanted_style != style && !cui__win32_set_style(hwnd, GWL_STYLE, wanted_style)) return false;
+    if (wanted_ex != ex && !cui__win32_set_style(hwnd, GWL_EXSTYLE, wanted_ex)) {
+        if (wanted_style != style) (void)cui__win32_set_style(hwnd, GWL_STYLE, style);
+        return false;
+    }
+
+    /* Keep the client size and position when the surrounding frame comes or goes.
+     * If maximized or minimized, adjust the rectangle the window restores to. */
+    RECT after = cui__win32_frame(app, hwnd);
+    RECT *r = has_restore_rect ? &placement.rcNormalPosition : &outer;
+    r->left += after.left - before.left;
+    r->top += after.top - before.top;
+    r->right += after.right - before.right;
+    r->bottom += after.bottom - before.bottom;
+    if (!layered && w->shape.radius && SetWindowRgn(hwnd, NULL, FALSE)) w->shape.radius = 0;
+    UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+    if (has_restore_rect) {
+        SetWindowPlacement(hwnd, &placement);
+        flags |= SWP_NOMOVE | SWP_NOSIZE;
+    }
+    SetWindowPos(hwnd, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, flags);
+    return true;
+}
+
+/* A layered window has no visible native frame. Keep Windows' resize commands,
+ * but put their hit targets just inside the content rather than in a wide band. */
+static LRESULT cui__win32_layered_hit(HWND hwnd, POINT p) {
+    RECT r;
+    GetClientRect(hwnd, &r);
+    if (!PtInRect(&r, p)) return HTNOWHERE;
+    if (IsZoomed(hwnd) || !(GetWindowLongW(hwnd, GWL_STYLE) & WS_THICKFRAME)) return HTCLIENT;
+    UINT dpi = cui__win32_dpi(hwnd);
+    int x = cui__win32_metric(SM_CXSIZEFRAME, dpi), y = cui__win32_metric(SM_CYSIZEFRAME, dpi);
+    int col = p.x < x ? 0 : p.x >= r.right - x ? 2 : 1;
+    int row = p.y < y ? 0 : p.y >= r.bottom - y ? 2 : 1;
+    static const LRESULT hit[3][3] = {
+        { HTTOPLEFT, HTTOP, HTTOPRIGHT }, { HTLEFT, HTCLIENT, HTRIGHT }, { HTBOTTOMLEFT, HTBOTTOM, HTBOTTOMRIGHT }
+    };
+    return hit[row][col];
 }
 
 static bool cui__win32_pointer_over(HWND hwnd) {
@@ -463,29 +522,59 @@ static void cui__win32_nc_pointer(cui_app *app, HWND hwnd, LPARAM lp) {
     cui_input_mouse_move(app->ui, (float)p.x / cui__w(app)->scale, (float)p.y / cui__w(app)->scale);
 }
 
-/* The messages that differ while the app draws the title bar (desc.custom_title_bar). Returns
+/* The messages that differ when Windows doesn't draw the title bar. Returns
  * true with *out set when it handled msg. */
-static bool cui__win32_title_bar_message(cui_app *app, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, LRESULT *out) {
+static bool cui__win32_frame_message(cui_app *app, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, LRESULT *out) {
     cui__win32 *w = cui__w(app);
-    if (!app->title_bar || !w || w->scale <= 0) return false;
+    if (!w || w->scale <= 0) return false;
+    bool layered = (msg == WM_NCCALCSIZE || msg == WM_NCHITTEST) && cui__win32_layered(hwnd);
+    if (!app->title_bar && !layered) return false;
     switch (msg) {
+    case WM_WINDOWPOSCHANGING: {
+        WINDOWPOS *p = (WINDOWPOS *)lp;
+        if (!IsZoomed(hwnd) || (p->flags & (SWP_NOMOVE | SWP_NOSIZE)) ||
+            (GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) return false;
+        /* Without WS_CAPTION, Windows can maximize to the full monitor instead
+         * of keeping the taskbar clear. Fit the proposed bounds to its work area. */
+        RECT target = { p->x, p->y, p->x + p->cx, p->y + p->cy };
+        MONITORINFO mi = { .cbSize = sizeof mi };
+        if (GetMonitorInfoW(MonitorFromRect(&target, MONITOR_DEFAULTTONEAREST), &mi)) {
+            RECT f = cui__win32_frame(app, hwnd);
+            p->x = mi.rcWork.left + f.left;
+            p->y = mi.rcWork.top - f.bottom;
+            p->cx = mi.rcWork.right + f.right - p->x;
+            p->cy = mi.rcWork.bottom + f.bottom - p->y;
+        }
+        return false;   /* DefWindowProc still validates the size */
+    }
     case WM_NCCALCSIZE: {
         RECT *r = wp ? &((NCCALCSIZE_PARAMS *)lp)->rgrc[0] : (RECT *)lp;
-        RECT f = cui__win32_frame(app, hwnd);
-        r->left -= f.left;
-        r->right -= f.right;
-        r->bottom -= f.bottom;
-        if (IsZoomed(hwnd)) r->top += f.bottom;   /* maximized, the border hangs off the screen */
+        if (layered) {
+            if (IsZoomed(hwnd)) {
+                /* Maximized outer bounds still include the resize frame that hangs
+                 * off-screen. Use the work area, not that frame, for content. */
+                MONITORINFO mi = { .cbSize = sizeof mi };
+                RECT work;
+                if (GetMonitorInfoW(MonitorFromRect(r, MONITOR_DEFAULTTONEAREST), &mi) && IntersectRect(&work, r, &mi.rcWork))
+                    *r = work;
+            }
+        } else {
+            RECT f = cui__win32_frame(app, hwnd);
+            r->left -= f.left;
+            r->right -= f.right;
+            r->bottom -= f.bottom;
+            if (IsZoomed(hwnd)) r->top += f.bottom;   /* maximized, the border hangs off the screen */
+        }
         *out = 0;
         return true;
     }
     case WM_NCHITTEST: {
-        *out = DefWindowProcW(hwnd, msg, wp, lp);   /* the sizing border on the sides and the bottom */
-        if (*out != HTCLIENT) return true;
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         ScreenToClient(hwnd, &p);
-        /* the top edge sizes the window, as the border above the system's title bar does */
-        if (!IsZoomed(hwnd) && (GetWindowLongW(hwnd, GWL_STYLE) & WS_THICKFRAME) &&
+        *out = layered ? cui__win32_layered_hit(hwnd, p) : DefWindowProcW(hwnd, msg, wp, lp);
+        if (*out != HTCLIENT || !app->title_bar) return true;
+        /* The top edge sizes the window, as the border above the system's title bar does. */
+        if (!layered && !IsZoomed(hwnd) && (GetWindowLongW(hwnd, GWL_STYLE) & WS_THICKFRAME) &&
             p.y < cui__win32_metric(SM_CYSIZEFRAME, cui__win32_dpi(hwnd))) {
             *out = HTTOP;
             return true;
@@ -551,8 +640,8 @@ static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
     cui__win32 *w = cui__w(app);
     cui_ctx *ui = app->ui;
     float s = w ? w->scale : 1.0f;
-    LRESULT title_bar_result;
-    if (cui__win32_title_bar_message(app, hwnd, msg, wp, lp, &title_bar_result)) return title_bar_result;
+    LRESULT frame_result;
+    if (cui__win32_frame_message(app, hwnd, msg, wp, lp, &frame_result)) return frame_result;
     switch (msg) {
     case WM_CLOSE:
         app->running = false;
@@ -592,7 +681,7 @@ static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
     }
     case WM_GETMINMAXINFO: {
         MINMAXINFO *mm = (MINMAXINFO *)lp;
-        if (app->title_bar) {   /* the frame without the system's caption */
+        if (app->title_bar || cui__win32_layered(hwnd)) {
             float tsc = w && w->scale > 0 ? w->scale : cui__win32_window_scale(hwnd);
             RECT f = cui__win32_frame(app, hwnd);
             mm->ptMinTrackSize.x = (LONG)(app->desc.min_width * tsc) + (f.right - f.left);
@@ -998,55 +1087,95 @@ static void cui__win32_blend_pixel(uint32_t *dst, uint32_t r, uint32_t g, uint32
     *dst = (da << 24) | (dr << 16) | (dg << 8) | db;
 }
 
-/* A translucent background and the always-on blur use a layered window, so the
- * application supplies every pixel. The system title bar, border and shadow are
- * therefore not drawn; an app that wants a title bar in these modes sets
- * custom_title_bar and draws cui_title_bar, which lands in the frame copied here.
- * The border around the frame keeps the translucent tint. */
+/* Clip the HWND itself, not just the bitmap: the blur behind a layered window
+ * can cover pixels even where its bitmap is transparent. Use the same row
+ * insets for the window region and the one-pixel outline. */
+static void cui__win32_layered_shape(cui__win32 *w, int width, int height, bool maximized) {
+    int radius = maximized ? 0 : CUI_MIN((int)lroundf(CUI__WIN32_CORNER_DIP * w->scale), CUI__WIN32_MAX_CORNER);
+    radius = CUI_MIN(radius, (CUI_MIN(width, height) - 1) / 2);
+    if (radius == w->shape.radius && (!radius || (width == w->shape.width && height == w->shape.height))) return;
+    if (!radius) {
+        int old = w->shape.radius;
+        w->shape.radius = 0;
+        if (!SetWindowRgn(w->hwnd, NULL, FALSE)) w->shape.radius = old;
+        return;
+    }
+
+    struct {
+        RGNDATAHEADER header;
+        RECT runs[2 * CUI__WIN32_MAX_CORNER + 1];
+    } region;
+    for (int y = 0; y < radius; y++) {
+        float dy = (float)radius - (float)y - 0.5f;
+        int x = (int)ceilf((float)radius - sqrtf((float)(radius * radius) - dy * dy) - 0.5f);
+        region.runs[y] = (RECT){ x, y, width - x, y + 1 };
+        region.runs[2 * radius - y] = (RECT){ x, height - 1 - y, width - x, height - y };
+    }
+    region.runs[radius] = (RECT){ 0, radius, width, height - radius };
+    DWORD count = (DWORD)(2 * radius + 1);
+    DWORD bytes = count * sizeof(RECT);
+    region.header = (RGNDATAHEADER){ sizeof region.header, RDH_RECTANGLES, count, bytes, { 0, 0, width, height } };
+    HRGN clip = ExtCreateRegion(NULL, sizeof region.header + bytes, (const RGNDATA *)&region);
+    if (!clip) return;
+    w->shape.width = width;
+    w->shape.height = height;
+    w->shape.radius = radius;
+    for (int y = 0; y < radius; y++) w->shape.inset[y] = region.runs[y].left;
+    if (!SetWindowRgn(w->hwnd, clip, FALSE)) { DeleteObject(clip); w->shape.radius = 0; }
+}
+
+static int cui__win32_layered_inset(const cui__win32 *w, int y, int height) {
+    int dist = CUI_MIN(y, height - 1 - y);
+    return dist < w->shape.radius ? w->shape.inset[dist] : 0;
+}
+
+static void cui__win32_layered_outline(cui_app *app, uint32_t *bits, int width, int height) {
+    cui__win32 *w = cui__w(app);
+    cui_color line = app->ui->theme.colors[CUI_TOKEN_BORDER];
+    uint32_t a = 0x60, r = line.r * a / 255, g = line.g * a / 255, b = line.b * a / 255;
+    int half = (width + 1) / 2;
+    for (int y = 0; y < height; y++) {
+        int x = cui__win32_layered_inset(w, y, height), end = half;
+        if (y > 0 && y < height - 1) {
+            int adjacent = CUI_MAX(cui__win32_layered_inset(w, y - 1, height), cui__win32_layered_inset(w, y + 1, height));
+            end = CUI_MIN(half, CUI_MAX(x + 1, adjacent));
+        }
+        uint32_t *row = bits + (size_t)y * (size_t)width;
+        for (; x < end; x++) {
+            int opposite = width - 1 - x;
+            cui__win32_blend_pixel(&row[x], r, g, b, a);
+            if (opposite != x) cui__win32_blend_pixel(&row[opposite], r, g, b, a);
+        }
+    }
+}
+
+/* A layered window has no painted non-client area or system shadow. The frame
+ * is drawn edge-to-edge, with just a thin outline in the normal state. */
 static bool cui__win32_present_layered(cui_app *app, const void *bgra, int width, int height, int stride) {
     cui__win32 *w = cui__w(app);
     int ox, oy, ww, wh;
-    if (!cui__win32_layered_geometry(w, &ox, &oy, &ww, &wh)) return false;
+    if (IsIconic(w->hwnd) || !cui__win32_layered_geometry(w, &ox, &oy, &ww, &wh)) return false;
+    bool maximized = IsZoomed(w->hwnd) != FALSE;
+    cui__win32_layered_shape(w, ww, wh, maximized);
     if (!cui__win32_alpha_dib(app, ww, wh)) return false;
     uint32_t *bits = w->alpha_bits;
-    uint32_t tint = app->backdrop.active == CUI_BACKDROP_TRANSLUCENT ? app->backdrop.opacity : 0;
-    /* The border around the frame uses the frame's own clear color, so it blends
-     * with the background instead of showing as a band. */
-    cui_color background = app->ui->theme.colors[CUI_TOKEN_BACKGROUND];
-    uint32_t base = (tint << 24) |
-                    (((uint32_t)background.r * tint / 255) << 16) |
-                    (((uint32_t)background.g * tint / 255) << 8) |
-                    ((uint32_t)background.b * tint / 255);
-    for (size_t i = 0, n = (size_t)ww * (size_t)wh; i < n; i++) bits[i] = base;
+    if (ox || oy || width != ww || height != wh)
+        memset(bits, 0, (size_t)ww * (size_t)wh * 4);   /* margins off the work area, or a stale frame during live resize */
     int sx = ox < 0 ? -ox : 0, sy = oy < 0 ? -oy : 0;
     int dx = ox < 0 ? 0 : ox, dy = oy < 0 ? 0 : oy;
     int cw = width - sx, ch = height - sy;
     if (cw > ww - dx) cw = ww - dx;
     if (ch > wh - dy) ch = wh - dy;
     if (cw > 0 && ch > 0) {
-        for (int y = 0; y < ch; y++)
-            memcpy((uint8_t *)w->alpha_bits + (size_t)(dy + y) * (size_t)ww * 4 + (size_t)dx * 4,
-                   (const uint8_t *)bgra + (size_t)(sy + y) * (size_t)stride + (size_t)sx * 4, (size_t)cw * 4);
+        for (int y = 0; y < ch; y++) {
+            uint32_t *row = bits + (size_t)(dy + y) * (size_t)ww + dx;
+            memcpy(row, (const uint8_t *)bgra + (size_t)(sy + y) * (size_t)stride + (size_t)sx * 4, (size_t)cw * 4);
+            /* Alpha zero passes mouse input through a layered window. Keep the
+             * clear client pixels clickable without filling the margins. */
+            for (int x = 0; x < cw; x++) if ((row[x] >> 24) == 0) row[x] = 0x01000000;
+        }
     }
-    /* Windows skips fully transparent pixels when it hit-tests a layered window:
-     * a one-step alpha keeps the clear parts of the window receiving the mouse. */
-    for (size_t i = 0, n = (size_t)ww * (size_t)wh; i < n; i++)
-        if ((bits[i] >> 24) == 0) bits[i] = 0x01000000;
-    /* The system frame is not drawn on a layered window; a one-pixel theme outline
-     * marks the edge that the material would otherwise leave open. */
-    cui_color line = app->ui->theme.colors[CUI_TOKEN_BORDER];
-    uint32_t la = 0x60;
-    uint32_t lr = (uint32_t)line.r * la / 255;
-    uint32_t lg = (uint32_t)line.g * la / 255;
-    uint32_t lb = (uint32_t)line.b * la / 255;
-    for (int x = 0; x < ww; x++) {
-        cui__win32_blend_pixel(&bits[x], lr, lg, lb, la);
-        cui__win32_blend_pixel(&bits[(size_t)(wh - 1) * (size_t)ww + (size_t)x], lr, lg, lb, la);
-    }
-    for (int y = 1; y < wh - 1; y++) {
-        cui__win32_blend_pixel(&bits[(size_t)y * (size_t)ww], lr, lg, lb, la);
-        cui__win32_blend_pixel(&bits[(size_t)y * (size_t)ww + (size_t)(ww - 1)], lr, lg, lb, la);
-    }
+    if (!maximized) cui__win32_layered_outline(app, bits, ww, wh);
     POINT src = { 0, 0 };
     SIZE size = { ww, wh };
     BLENDFUNCTION blend;
@@ -1095,7 +1224,7 @@ void cui__plat_set_title(cui_app *app, const char *title) {
 
 void cui__plat_set_size(cui_app *app, int width, int height) {
     cui__win32 *w = cui__w(app);
-    if (app->title_bar) {   /* the frame without the system's caption */
+    if (app->title_bar || cui__win32_layered(w->hwnd)) {
         RECT f = cui__win32_frame(app, w->hwnd);
         int fw = (int)(width * w->scale) + (f.right - f.left), fh = (int)(height * w->scale) + (f.bottom - f.top);
         SetWindowPos(w->hwnd, NULL, 0, 0, fw, fh, SWP_NOMOVE | SWP_NOZORDER);
