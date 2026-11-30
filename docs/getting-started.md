@@ -60,7 +60,7 @@ Compile every `.c` file in `src/`, plus `src/render/*.c`, `src/platform/cui_app.
 
 | Platform | Backend file | Link with |
 |---|---|---|
-| Windows | `src/platform/cui_app_win32.c` | `user32 gdi32 opengl32 shell32 imm32 dwmapi comdlg32 ole32` |
+| Windows | `src/platform/cui_app_win32.c` | `user32 gdi32 msimg32 opengl32 shell32 imm32 dwmapi comdlg32 ole32` |
 | macOS | `src/platform/cui_app_cocoa.m` (compile with `-fobjc-arc`) | `-framework Cocoa -framework QuartzCore -framework OpenGL` |
 | Linux | `src/platform/cui_app_x11.c` | `-lX11 -ldl -lm -lpthread` |
 

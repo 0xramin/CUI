@@ -48,6 +48,23 @@ typedef enum cui_window_state {
     CUI_WINDOW_MINIMIZED
 } cui_window_state;
 
+/* The material behind the window. A backend maps these roles to its native
+ * material: a window, sidebar or popover material, a blur behind the window, or
+ * a translucent background. A backend that cannot provide one leaves the window
+ * opaque. The background is transparent where the material shows; the components
+ * stay opaque. CUI_BACKDROP_TRANSLUCENT and CUI_BACKDROP_BLUR_ALWAYS need a
+ * per-pixel layered window, which Windows gives no system title bar, border or
+ * shadow: set custom_title_bar and draw cui_title_bar for a title bar there. */
+typedef enum cui_window_backdrop {
+    CUI_BACKDROP_NONE = 0,      /* an opaque window, the default */
+    CUI_BACKDROP_TRANSLUCENT,   /* the desktop shows through the background; opacity controls it; layered, no system frame */
+    CUI_BACKDROP_BLUR,          /* a blur behind the window, following window focus */
+    CUI_BACKDROP_BLUR_ALWAYS,   /* a blur that stays when the window is not focused; layered, no system frame */
+    CUI_BACKDROP_WINDOW,        /* the window material: Mica, or window vibrancy */
+    CUI_BACKDROP_SIDEBAR,       /* the sidebar or tabbed variant: Mica Alt, or sidebar vibrancy */
+    CUI_BACKDROP_POPOVER        /* the transient variant: desktop Acrylic, or popover vibrancy */
+} cui_window_backdrop;
+
 /* Where the window is when it is neither maximized nor minimized, and whether it is maximized:
  * what an app saves when it closes (cui_app_placement) and hands back as cui_app_desc.placement
  * to open where it was. x and y are the top-left corner of the window's content in desktop
@@ -93,6 +110,19 @@ typedef struct cui_app_desc {
      * bar stays and cui_title_bar is a bar without window buttons.
      * Default: the system's title bar. */
     bool custom_title_bar;
+    /* The material behind the window. A backend maps it to its native material
+     * and leaves the window opaque when it has none. The background is
+     * transparent where the material shows; the components stay opaque.
+     * CUI_BACKDROP_TRANSLUCENT and CUI_BACKDROP_BLUR_ALWAYS are layered windows,
+     * which Windows gives no system title bar, border or shadow; use
+     * custom_title_bar and cui_title_bar for a title bar in those modes.
+     * Default: CUI_BACKDROP_NONE. */
+    cui_window_backdrop backdrop;
+    /* How much of what is behind a CUI_BACKDROP_TRANSLUCENT window shows through
+     * its background: 0 is fully transparent (the default), 255 is opaque.
+     * Ignored by the other modes. Other backends ignore it when they have no
+     * translucent window. */
+    uint8_t opacity;
 } cui_app_desc;
 
 CUI_API cui_app *cui_app_create(const cui_app_desc *desc);
@@ -112,6 +142,15 @@ CUI_API int cui_app_run(const cui_app_desc *desc, void (*frame)(cui_ctx *ui, voi
 /* Ends the loop after the current frame: cui_app_frame returns false, cui_app_run returns. */
 CUI_API void cui_app_quit(cui_app *app);
 CUI_API void cui_app_set_title(cui_app *app, const char *title);
+/* Changes the material behind the window. Returns true when the platform
+ * applied it exactly, false when it fell back to another mode; cui_app_backdrop
+ * then reports the mode in use. */
+CUI_API bool cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop);
+/* The backdrop in use, after any platform fallback. */
+CUI_API cui_window_backdrop cui_app_backdrop(cui_app *app);
+/* Changes how much shows through the background of a CUI_BACKDROP_TRANSLUCENT
+ * window: 0 is fully transparent, 255 is opaque. */
+CUI_API void cui_app_set_opacity(cui_app *app, uint8_t opacity);
 /* The window's size in logical points (the same units as cui_app_desc.width). */
 CUI_API void cui_app_set_size(cui_app *app, int width, int height);
 CUI_API cui_vec2 cui_app_size(cui_app *app);

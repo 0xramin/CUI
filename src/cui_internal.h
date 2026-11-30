@@ -73,6 +73,10 @@ static inline cui_color cui__rgba(int r, int g, int b, int a) {
 static inline bool cui__is_token(cui_color c) { return c.a == 0 && c.g == 0xC5 && c.b == 0x1D && c.r != 0; }
 static inline bool cui__color_set(cui_color c) { return c.a != 0 || cui__is_token(c); }
 
+/* The background alpha a platform asks for: 255 is the opaque theme background, 0
+ * shows whatever is behind the window (a DWM material, the desktop). */
+void cui__set_background_alpha(cui_ctx *ui, uint8_t alpha, bool set);
+
 /* ---- memory ---- */
 void *cui__alloc(cui_ctx *ui, size_t size);
 size_t cui__inflate(const void *src, size_t src_len, void *dst, size_t dst_cap);  /* raw DEFLATE */
@@ -530,6 +534,8 @@ struct cui_ctx {
     cui_allocator alloc;
     cui_renderer_iface renderer;
     cui_platform_iface platform;
+    uint8_t background_alpha;   /* the background alpha when background_alpha_set */
+    bool background_alpha_set;  /* a backdrop asks for this alpha; otherwise keep the theme color's own */
 
     /* viewport */
     float vw, vh, scale;

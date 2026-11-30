@@ -295,6 +295,10 @@ void cui__plat_metrics(cui_app *app, float *w, float *h, float *scale, int *fb_w
 }
 
 void cui__plat_set_title(cui_app *app, const char *title) { glfwSetWindowTitle(cui__g(app)->win, title); }
+bool cui__plat_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
+    if (app && backdrop != CUI_BACKDROP_NONE) app->desc.backdrop = CUI_BACKDROP_NONE;   /* no window material on this backend yet */
+    return backdrop == CUI_BACKDROP_NONE;
+}
 void cui__plat_set_size(cui_app *app, int w, int h) { glfwSetWindowSize(cui__g(app)->win, w, h); }
 void *cui__plat_native(cui_app *app) { return cui__g(app)->win; }
 

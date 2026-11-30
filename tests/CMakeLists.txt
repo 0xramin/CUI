@@ -83,6 +83,11 @@ if(CUI_WITH_APP)
     if(CUI_BACKEND STREQUAL "win32")
         add_test(NAME cui_test_window_state_custom_title_bar COMMAND cui_test_window_state --custom-title-bar)
 
+        add_executable(cui_test_backdrop_win32 test_backdrop_win32.c)
+        target_link_libraries(cui_test_backdrop_win32 PRIVATE cui::cui)
+        add_test(NAME cui_test_backdrop_win32 COMMAND cui_test_backdrop_win32)
+        set_tests_properties(cui_test_backdrop_win32 PROPERTIES TIMEOUT 30 ENVIRONMENT "CUI_RENDERER=software")
+
         add_executable(cui_test_title_bar_win32 test_title_bar_win32.c)
         target_link_libraries(cui_test_title_bar_win32 PRIVATE cui::cui)
         add_test(NAME cui_test_title_bar_win32 COMMAND cui_test_title_bar_win32)

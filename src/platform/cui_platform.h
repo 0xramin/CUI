@@ -54,6 +54,7 @@ bool cui__plat_present_part(cui_app *app, const void *bgra, int w, int h, int st
 void cui__plat_wait(cui_app *app, double timeout);   /* < 0 waits for the next event */
 void cui__plat_metrics(cui_app *app, float *w, float *h, float *scale, int *fb_w, int *fb_h);
 void cui__plat_set_title(cui_app *app, const char *title);
+bool cui__plat_set_backdrop(cui_app *app, cui_window_backdrop backdrop);   /* false when it fell back; app->desc.backdrop is then the mode in use */
 void cui__plat_set_size(cui_app *app, int w, int h);
 void cui__plat_show(cui_app *app);
 void *cui__plat_native(cui_app *app);

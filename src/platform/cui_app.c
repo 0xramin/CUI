@@ -134,6 +134,9 @@ cui_app *cui_app_create(const cui_app_desc *desc) {
         if (d->renderer == CUI_RENDERER_OPENGL) fprintf(stderr, "cui: OpenGL unavailable, using the software renderer\n");
         cui__app_make_software(app);
     }
+    /* Apply the backdrop now that the renderer is known: a GPU swapchain or an
+     * uncomposed GL surface cannot show it, and the setter reports the fallback. */
+    (void)cui__plat_set_backdrop(app, d->backdrop);
     cui_platform_iface pi;
     memset(&pi, 0, sizeof pi);
     pi.user = app;
@@ -197,6 +200,29 @@ void cui_app_set_title(cui_app *app, const char *title) {
     if (!app) return;
     snprintf(app->title, sizeof app->title, "%s", title ? title : "");
     cui__plat_set_title(app, app->title);
+    app->force_present = true;   /* a layered title bar is part of the presented frame */
+    cui_request_redraw(app->ui);
+}
+
+bool cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
+    app = cui__app_or_current(app);
+    if (!app) return false;
+    if (app->desc.backdrop == backdrop) return true;
+    app->desc.backdrop = backdrop;
+    return cui__plat_set_backdrop(app, backdrop);
+}
+
+cui_window_backdrop cui_app_backdrop(cui_app *app) {
+    app = cui__app_or_current(app);
+    return app ? app->desc.backdrop : CUI_BACKDROP_NONE;
+}
+
+void cui_app_set_opacity(cui_app *app, uint8_t opacity) {
+    app = cui__app_or_current(app);
+    if (!app || app->desc.opacity == opacity) return;
+    app->desc.opacity = opacity;
+    if (app->desc.backdrop == CUI_BACKDROP_TRANSLUCENT)
+        (void)cui__plat_set_backdrop(app, app->desc.backdrop);
 }
 
 void cui_app_set_size(cui_app *app, int w, int h) { app = cui__app_or_current(app); if (app) cui__plat_set_size(app, w, h); }

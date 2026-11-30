@@ -502,6 +502,11 @@ void cui__plat_set_title(cui_app *app, const char *title) {
     XFlush(x->dpy);
 }
 
+bool cui__plat_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
+    if (app && backdrop != CUI_BACKDROP_NONE) app->desc.backdrop = CUI_BACKDROP_NONE;   /* no window material on this backend yet */
+    return backdrop == CUI_BACKDROP_NONE;
+}
+
 void cui__plat_set_size(cui_app *app, int w, int h) {
     cui__x11 *x = cui__x(app);
     XResizeWindow(x->dpy, x->win, (unsigned)(w * x->scale), (unsigned)(h * x->scale));

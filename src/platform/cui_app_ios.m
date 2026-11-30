@@ -487,6 +487,10 @@ void cui__plat_metrics(cui_app *app, float *w, float *h, float *scale, int *fb_w
 }
 
 void cui__plat_set_title(cui_app *app, const char *title) { (void)app; (void)title; }
+bool cui__plat_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
+    if (app && backdrop != CUI_BACKDROP_NONE) app->desc.backdrop = CUI_BACKDROP_NONE;   /* no window material on this backend yet */
+    return backdrop == CUI_BACKDROP_NONE;
+}
 void cui__plat_set_size(cui_app *app, int w, int h) { (void)app; (void)w; (void)h; }
 void cui__plat_show(cui_app *app) { (void)app; }   /* the window is up before the app thread starts */
 void *cui__plat_native(cui_app *app) { return (__bridge void *)cui__ios_p(app).window; }
