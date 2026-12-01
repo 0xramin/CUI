@@ -30,6 +30,7 @@ struct cui_app {
     bool in_frame;
     bool presented_once;
     bool force_present;       /* software: the window needs the whole picture again (exposed, resized) */
+    bool discard_frame;       /* a caption switch invalidated the open frame's viewport */
     double last_time;
     double last_present;
     double hz, hz_checked;     /* display refresh rate (60 when the backend cannot tell) and when it was asked */

@@ -143,10 +143,13 @@ CUI_API int cui_app_run_with_backdrop(const cui_app_desc *desc, cui_window_backd
 CUI_API void cui_app_quit(cui_app *app);
 CUI_API void cui_app_set_title(cui_app *app, const char *title);
 /* Switches between the native caption (0) and a caption drawn with cui_title_bar
- * (1) on the existing window. Call on the window thread. Returns 1 on success,
+ * (1) on the existing window. Call on the window thread. If the client size
+ * changes during a frame, that frame is not presented. Returns 1 on success,
  * 0 if unsupported or if the current window cannot draw the requested caption
  * (for example, a layered Win32 window has no native caption). Win32 only. */
 CUI_API uint8_t cui_app_set_custom_title_bar(cui_app *app, uint8_t custom);
+/* Returns 1 if the app draws its own title bar, or 0 otherwise. */
+CUI_API uint8_t cui_app_custom_title_bar(cui_app *app);
 /* Call the backdrop functions on the window thread. The setter returns 1 if the
  * requested role is in use or 0 if it fell back or there is no app. An unknown
  * value returns 0 without changing the backdrop. */

@@ -136,7 +136,7 @@ struct cui__win32_comp {
     cui__compositor_abi *host_compositor;
     cui__target_abi *host_target;
     cui__visual_abi *host_visual;
-    bool host_thread, host_enabled;
+    bool presented, host_thread, host_enabled, host_attached;
     int host_width, host_height;
 };
 
@@ -187,8 +187,7 @@ static bool cui__comp_host_create(cui__win32_comp *c) {
     static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
     static const WCHAR name[] = L"Windows.UI.Composition.Compositor";
     void *class_name = NULL;
-    IUnknown *instance = NULL, *target = NULL, *backdrop = NULL, *brush = NULL;
-    cui__desktop_abi *interop = NULL;
+    IUnknown *instance = NULL, *backdrop = NULL, *brush = NULL;
     cui__compositor3_abi *compositor3 = NULL;
     cui__sprite_abi *sprite = NULL;
     bool ok = false;
@@ -205,11 +204,7 @@ static bool cui__comp_host_create(cui__win32_comp *c) {
     if (FAILED(cui__winrt.create_string(name, (UINT32)(sizeof name / sizeof *name - 1), &class_name)) ||
         FAILED(cui__winrt.activate(class_name, &instance)) ||
         FAILED(CUI__QUERY(instance, cui__compositor, &c->host_compositor)) ||
-        FAILED(CUI__QUERY(instance, cui__desktop_interop, &interop)) ||
-        FAILED(CUI__QUERY(instance, cui__compositor3, &compositor3))) goto done;
-    /* The background target sits below the DirectComposition foreground. */
-    if (FAILED(interop->v->target(interop, c->hwnd, FALSE, &target)) ||
-        FAILED(CUI__QUERY(target, cui__composition_target, &c->host_target)) ||
+        FAILED(CUI__QUERY(instance, cui__compositor3, &compositor3)) ||
         FAILED(c->host_compositor->v->sprite(c->host_compositor, &sprite)) ||
         FAILED(compositor3->v->host_brush(compositor3, &backdrop)) ||
         FAILED(CUI__QUERY(backdrop, cui__composition_brush, &brush)) ||
@@ -221,9 +216,7 @@ done:
     CUI__RELEASE(sprite);
     CUI__RELEASE(brush);
     CUI__RELEASE(backdrop);
-    CUI__RELEASE(target);
     CUI__RELEASE(compositor3);
-    CUI__RELEASE(interop);
     CUI__RELEASE(instance);
     if (!ok) cui__comp_host_release(c);
     return ok;
@@ -237,15 +230,38 @@ static bool cui__comp_host_size(cui__win32_comp *c) {
     return true;
 }
 
+bool cui__win32_comp_attach_blur(cui__win32_comp *c) {
+    if (!c->host_enabled || c->host_attached || !c->presented || !IsWindowVisible(c->hwnd)) return true;
+    if (!c->host_target) {
+        BOOL allow = TRUE;
+        if (FAILED(DwmSetWindowAttribute(c->hwnd, 17 /* DWMWA_USE_HOSTBACKDROPBRUSH */, &allow, sizeof allow))) return false;
+        /* Create the background target only after the HWND is visible and its
+         * foreground swapchain has presented. It sits below that swapchain. */
+        cui__desktop_abi *interop = NULL;
+        IUnknown *target = NULL;
+        bool ok = SUCCEEDED(CUI__QUERY(c->host_compositor, cui__desktop_interop, &interop)) &&
+                  SUCCEEDED(interop->v->target(interop, c->hwnd, FALSE, &target)) &&
+                  SUCCEEDED(CUI__QUERY(target, cui__composition_target, &c->host_target));
+        CUI__RELEASE(target);
+        CUI__RELEASE(interop);
+        if (!ok) return false;
+    }
+    if (!cui__comp_host_size(c) || FAILED(c->host_target->v->root(c->host_target, c->host_visual))) return false;
+    c->host_attached = true;
+    return true;
+}
+
 bool cui__win32_comp_blur(cui__win32_comp *c, bool enabled) {
     if (enabled == c->host_enabled) return true;
     if (enabled) {
         if (!c->host_visual && !cui__comp_host_create(c)) return false;
-        if (!cui__comp_host_size(c)) return false;
+        c->host_enabled = true;
+        if (cui__win32_comp_attach_blur(c)) return true;
+    } else if (c->host_attached && FAILED(c->host_target->v->root(c->host_target, NULL))) {
+        return false;
     }
-    if (FAILED(c->host_target->v->root(c->host_target, enabled ? c->host_visual : NULL))) return false;
-    c->host_enabled = enabled;
-    return true;
+    c->host_enabled = c->host_attached = false;
+    return !enabled;
 }
 
 static HRESULT cui__comp_staging(cui__win32_comp *c, int width, int height, ID3D11Texture2D **out) {
@@ -259,9 +275,7 @@ static HRESULT cui__comp_staging(cui__win32_comp *c, int width, int height, ID3D
     return ID3D11Device_CreateTexture2D(c->device, &d, NULL, out);
 }
 
-void cui__win32_comp_destroy(cui__win32_comp *c) {
-    if (!c) return;
-    cui__comp_host_release(c);
+static void cui__comp_release_foreground(cui__win32_comp *c) {
     if (c->target) c->target->v->root(c->target, NULL);
     if (c->composition) c->composition->v->commit(c->composition);
     CUI__RELEASE(c->visual);
@@ -271,22 +285,23 @@ void cui__win32_comp_destroy(cui__win32_comp *c) {
     CUI__RELEASE(c->chain);
     CUI__RELEASE(c->context);
     CUI__RELEASE(c->device);
+}
+
+void cui__win32_comp_destroy(cui__win32_comp *c) {
+    if (!c) return;
+    cui__comp_host_release(c);
+    cui__comp_release_foreground(c);
     if (c->dcomp_lib) FreeLibrary(c->dcomp_lib);
     if (c->d3d_lib) FreeLibrary(c->d3d_lib);
     free(c);
 }
 
-cui__win32_comp *cui__win32_comp_create(HWND hwnd, int width, int height) {
+static bool cui__comp_create_foreground(cui__win32_comp *c, int width, int height) {
     IDXGIDevice *dxgi = NULL;
     IDXGIAdapter *adapter = NULL;
     IDXGIFactory2 *factory = NULL;
     DXGI_SWAP_CHAIN_DESC1 desc = {0};
-    cui__win32_comp *c = calloc(1, sizeof *c);
-    if (!c) return NULL;
-    c->hwnd = hwnd;
-    c->d3d_lib = cui__comp_system_dll(L"d3d11.dll");
-    c->dcomp_lib = cui__comp_system_dll(L"dcomp.dll");
-    if (!c->d3d_lib || !c->dcomp_lib) goto failed;
+    bool ok = false;
     PFN_D3D11_CREATE_DEVICE make_device = CUI__PROC(PFN_D3D11_CREATE_DEVICE, c->d3d_lib, "D3D11CreateDevice");
     cui__dcomp_create_fn make_comp = CUI__PROC(cui__dcomp_create_fn, c->dcomp_lib, "DCompositionCreateDevice");
     if (!make_device || !make_comp) goto failed;
@@ -309,27 +324,37 @@ cui__win32_comp *cui__win32_comp_create(HWND hwnd, int width, int height) {
     desc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
     if (FAILED(IDXGIFactory2_CreateSwapChainForComposition(factory, (IUnknown *)c->device, &desc, NULL, &c->chain)) ||
         FAILED(make_comp(dxgi, &cui__dcomp_device, (void **)&c->composition)) ||
-        FAILED(c->composition->v->create_target(c->composition, hwnd, TRUE, &c->target)) ||
+        FAILED(c->composition->v->create_target(c->composition, c->hwnd, TRUE, &c->target)) ||
         FAILED(c->composition->v->create_visual(c->composition, &c->visual)) ||
         FAILED(c->visual->v->content(c->visual, (IUnknown *)c->chain)) ||
         FAILED(cui__comp_staging(c, width, height, &c->staging)) ||
         FAILED(c->target->v->root(c->target, c->visual)) || FAILED(c->composition->v->commit(c->composition))) goto failed;
-    CUI__RELEASE(factory);
-    CUI__RELEASE(adapter);
-    CUI__RELEASE(dxgi);
     c->width = width;
     c->height = height;
-    return c;
+    ok = true;
 failed:
     CUI__RELEASE(factory);
     CUI__RELEASE(adapter);
     CUI__RELEASE(dxgi);
+    if (!ok) cui__comp_release_foreground(c);
+    return ok;
+}
+
+cui__win32_comp *cui__win32_comp_create(HWND hwnd, int width, int height) {
+    cui__win32_comp *c = calloc(1, sizeof *c);
+    if (!c) return NULL;
+    c->hwnd = hwnd;
+    c->d3d_lib = cui__comp_system_dll(L"d3d11.dll");
+    c->dcomp_lib = cui__comp_system_dll(L"dcomp.dll");
+    if (c->d3d_lib && c->dcomp_lib && cui__comp_create_foreground(c, width, height)) return c;
     cui__win32_comp_destroy(c);
     return NULL;
 }
 
-/* Fade only the pixels in the four corner boxes, in premultiplied space. */
-static void cui__comp_round(D3D11_MAPPED_SUBRESOURCE *map, int w, int h, int r, bool top) {
+/* Fade only the pixels in the four corner boxes, in premultiplied space.
+ * Read from the software frame, never from the write-only mapped texture. */
+static void cui__comp_round(D3D11_MAPPED_SUBRESOURCE *map, const unsigned char *pixels,
+                            int stride, int w, int h, int r, bool top) {
     if (r > w / 2) r = w / 2;
     if (r > h / 2) r = h / 2;
     for (int y = 0; y < r; ++y) for (int x = 0; x < r; ++x) {
@@ -340,42 +365,65 @@ static void cui__comp_round(D3D11_MAPPED_SUBRESOURCE *map, int w, int h, int r, 
         }
         if (hits == 16) continue;
         for (int row = top ? 0 : 1; row < 2; ++row) for (int col = 0; col < 2; ++col) {
-            unsigned char *p = (unsigned char *)map->pData + (size_t)(row ? h - 1 - y : y) * map->RowPitch +
-                               (size_t)(col ? w - 1 - x : x) * 4;
-            for (int channel = 0; channel < 4; ++channel) p[channel] = (unsigned char)((p[channel] * hits + 8) / 16);
+            int py = row ? h - 1 - y : y, px = col ? w - 1 - x : x;
+            unsigned char *dst = (unsigned char *)map->pData + (size_t)py * map->RowPitch + (size_t)px * 4;
+            const unsigned char *src = pixels + (size_t)py * stride + (size_t)px * 4;
+            for (int channel = 0; channel < 4; ++channel) dst[channel] = (unsigned char)((src[channel] * hits + 8) / 16);
         }
     }
 }
 
-bool cui__win32_comp_present(cui__win32_comp *c, const void *pixels, int width, int height,
-                             int stride, int radius, bool round_top) {
+static HRESULT cui__comp_present(cui__win32_comp *c, const void *pixels, int width, int height,
+                                 int stride, int radius, bool round_top) {
+    HRESULT hr;
     if (width != c->width || height != c->height) {
         ID3D11Texture2D *staging = NULL;
-        if (FAILED(cui__comp_staging(c, width, height, &staging))) return false;
-        if (FAILED(IDXGISwapChain1_ResizeBuffers(c->chain, 0, (UINT)width, (UINT)height, DXGI_FORMAT_UNKNOWN, 0))) {
+        hr = cui__comp_staging(c, width, height, &staging);
+        if (FAILED(hr)) return hr;
+        hr = IDXGISwapChain1_ResizeBuffers(c->chain, 0, (UINT)width, (UINT)height, DXGI_FORMAT_UNKNOWN, 0);
+        if (FAILED(hr)) {
             CUI__RELEASE(staging);
-            return false;
+            return hr;
         }
         CUI__RELEASE(c->staging);
         c->staging = staging;
         c->width = width;
         c->height = height;
     }
-    if (c->host_enabled && !cui__comp_host_size(c)) return false;
+    if (c->host_attached && !cui__comp_host_size(c)) return E_FAIL;
     ID3D11Texture2D *back = NULL;
-    if (FAILED(IDXGISwapChain1_GetBuffer(c->chain, 0, &cui__d3d11_tex2d, (void **)&back))) return false;
+    hr = IDXGISwapChain1_GetBuffer(c->chain, 0, &cui__d3d11_tex2d, (void **)&back);
+    if (FAILED(hr)) return hr;
     D3D11_MAPPED_SUBRESOURCE map;
-    HRESULT hr = ID3D11DeviceContext_Map(c->context, (ID3D11Resource *)c->staging, 0, D3D11_MAP_WRITE, 0, &map);
+    hr = ID3D11DeviceContext_Map(c->context, (ID3D11Resource *)c->staging, 0, D3D11_MAP_WRITE, 0, &map);
     if (SUCCEEDED(hr)) {
         for (int y = 0; y < height; ++y)
             memcpy((unsigned char *)map.pData + (size_t)y * map.RowPitch,
                    (const unsigned char *)pixels + (size_t)y * stride, (size_t)width * 4);
-        cui__comp_round(&map, width, height, radius, round_top);
+        cui__comp_round(&map, pixels, stride, width, height, radius, round_top);
         ID3D11DeviceContext_Unmap(c->context, (ID3D11Resource *)c->staging, 0);
         ID3D11DeviceContext_CopyResource(c->context, (ID3D11Resource *)back, (ID3D11Resource *)c->staging);
         /* CUI already paces software frames. Don't wait for DWM's vblank here. */
         hr = IDXGISwapChain1_Present(c->chain, 0, 0);
     }
     CUI__RELEASE(back);
-    return SUCCEEDED(hr);
+    return hr;
+}
+
+bool cui__win32_comp_present(cui__win32_comp *c, const void *pixels, int width, int height,
+                             int stride, int radius, bool round_top) {
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        if (!c->chain && !cui__comp_create_foreground(c, width, height)) return false;
+        HRESULT hr = cui__comp_present(c, pixels, width, height, stride, radius, round_top);
+        if (SUCCEEDED(hr)) {
+            if (hr == S_OK && IsWindowVisible(c->hwnd)) c->presented = true;
+            return true;
+        }
+        if (hr != DXGI_ERROR_DEVICE_REMOVED && hr != DXGI_ERROR_DEVICE_RESET &&
+            SUCCEEDED(ID3D11Device_GetDeviceRemovedReason(c->device))) return false;
+        /* Keep the HWND and the independent WinRT background target. Retry
+         * once, then leave recreation to the next present if still lost. */
+        cui__comp_release_foreground(c);
+    }
+    return false;
 }

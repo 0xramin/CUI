@@ -86,7 +86,9 @@ if(CUI_WITH_APP)
         add_executable(cui_test_backdrop_win32 test_backdrop_win32.c)
         target_link_libraries(cui_test_backdrop_win32 PRIVATE cui::cui)
         add_test(NAME cui_test_backdrop_win32 COMMAND cui_test_backdrop_win32)
-        set_tests_properties(cui_test_backdrop_win32 PROPERTIES TIMEOUT 30 ENVIRONMENT "CUI_RENDERER=software")
+        add_test(NAME cui_test_backdrop_win32_startup COMMAND cui_test_backdrop_win32 --startup-blur)
+        set_tests_properties(cui_test_backdrop_win32 cui_test_backdrop_win32_startup PROPERTIES
+            TIMEOUT 30 ENVIRONMENT "CUI_RENDERER=software")
 
         add_executable(cui_test_title_bar_win32 test_title_bar_win32.c)
         target_link_libraries(cui_test_title_bar_win32 PRIVATE cui::cui)

@@ -12,6 +12,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static int failures;
 
@@ -201,12 +202,39 @@ static void cui__check_work_area(HWND hwnd) {
     }
 }
 
+static void cui__check_frame_theme(cui_app *app, HWND hwnd) {
+    const DWORD dark_caption = 20;   /* DWMWA_USE_IMMERSIVE_DARK_MODE */
+    BOOL dark;
+    if (FAILED(DwmGetWindowAttribute(hwnd, dark_caption, &dark, sizeof dark))) {
+        puts("native caption theme readback: not exercised (attribute unavailable)");
+        return;
+    }
+    cui_ctx *ui = cui_app_ui(app);
+    cui_theme_mode initial = cui_get_theme_mode(ui);
+    cui_set_theme(ui, CUI_THEME_DARK);
+    cui__settle(app);
+    expect(SUCCEEDED(DwmGetWindowAttribute(hwnd, dark_caption, &dark, sizeof dark)) && dark,
+           "the native caption follows the app's dark theme");
+    cui_set_theme(ui, CUI_THEME_LIGHT);
+    cui__settle(app);
+    expect(SUCCEEDED(DwmGetWindowAttribute(hwnd, dark_caption, &dark, sizeof dark)) && !dark,
+           "the native caption follows the app's light theme");
+    cui_set_theme(ui, initial);
+    cui__settle(app);
+}
+
 static void cui__check_caption_round_trip(cui_app *app, HWND hwnd, bool starts_custom) {
     RECT before = {0}, after = {0};
     GetWindowRect(hwnd, &before);
     RECT client = cui__client_in_screen(hwnd);
     cui_window_backdrop role = cui_app_backdrop(app);
-    expect(cui_app_set_custom_title_bar(app, !starts_custom) == 1, "switch the title bar on the existing window");
+    expect(cui_app_custom_title_bar(app) == starts_custom, "report the title bar selected at startup");
+    cui_ctx *ui = cui_app_ui(app);
+    cui_row(ui) {
+        expect(cui_app_set_custom_title_bar(app, !starts_custom) == 1, "switch the title bar inside an open UI scope");
+        cui_label(ui, "the current UI scope can still be built");
+    }
+    expect(cui_app_custom_title_bar(app) == !starts_custom, "report the switched title bar");
     cui__settle(app);
     RECT switched = cui__client_in_screen(hwnd);
     expect(starts_custom ? switched.top > client.top : switched.top < client.top,
@@ -215,7 +243,8 @@ static void cui__check_caption_round_trip(cui_app *app, HWND hwnd, bool starts_c
            cui_app_native_window(app) == hwnd && cui_app_backdrop(app) == role,
            "switching the title bar preserves outer bounds, HWND, and backdrop");
     if (cui__is_composed(hwnd)) cui__check_composed_frame(hwnd, !starts_custom);
-    expect(cui_app_set_custom_title_bar(app, starts_custom) == 1, "restore the original title bar");
+    expect(cui_app_set_custom_title_bar(app, starts_custom) == 1 && cui_app_custom_title_bar(app) == starts_custom,
+           "restore and report the original title bar");
     cui__settle(app);
     RECT restored = cui__client_in_screen(hwnd);
     expect(EqualRect(&client, &restored), "restoring the title bar restores client geometry");
@@ -238,6 +267,17 @@ static void cui__check_custom_backdrops(void) {
         if (!composed)
             expect((GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION, "DWM glass cannot draw a duplicate caption on a custom bar");
         cui_app_maximize(app);
+        cui__settle(app);
+        cui__check_work_area(hwnd);
+        expect(cui_app_set_custom_title_bar(app, 0), "restore the native title bar while maximized");
+        cui__settle(app);
+        MONITORINFO mi = { .cbSize = sizeof mi };
+        RECT native = cui__client_in_screen(hwnd);
+        expect(IsZoomed(hwnd) && GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi) &&
+               native.left == mi.rcWork.left && native.right == mi.rcWork.right &&
+               native.top > mi.rcWork.top && native.bottom == mi.rcWork.bottom,
+               "maximized native caption reserves space inside the work area");
+        expect(cui_app_set_custom_title_bar(app, 1), "restore the custom title bar while maximized");
         cui__settle(app);
         cui__check_work_area(hwnd);
     } else {
@@ -272,10 +312,37 @@ static void cui__check_custom_backdrops(void) {
     cui_app_destroy(app);
 }
 
-int main(void) {
+static void cui__check_startup_blur(void) {
+    cui_app *app = cui_app_create_with_backdrop(&(cui_app_desc){
+        .title = "CUI startup blur test", .width = 420, .height = 300,
+    }, CUI_BACKDROP_BLUR_ALWAYS, 0);
+    expect(app != NULL, "create a visible window with always-on blur at startup");
+    if (!app) return;
+    HWND hwnd = cui_app_native_window(app);
+    cui_window_backdrop startup = cui_app_backdrop(app);
+    cui__settle(app);
+    expect(IsWindowVisible(hwnd) && cui_app_native_window(app) == hwnd, "present on the original visible window");
+    if (startup == CUI_BACKDROP_BLUR_ALWAYS) {
+        expect(cui_app_backdrop(app) == startup, "startup blur stays active through visible presentation without toggling");
+        expect(cui__frame_alpha(app) == 0, "the first shown blur window renders with a clear background");
+        if (cui__is_composed(hwnd)) cui__check_composed_frame(hwnd, false);
+    } else {
+        puts("startup blur: not exercised (unavailable)");
+        cui__check_opaque(app, hwnd);
+    }
+    cui_app_destroy(app);
+}
+
+int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
+    if (argc == 2 && strcmp(argv[1], "--startup-blur") == 0) {
+        cui__check_startup_blur();
+        printf("%d failures\n", failures);
+        return failures ? 1 : 0;
+    }
     expect(cui_app_set_backdrop(NULL, CUI_BACKDROP_NONE) == 0, "setting a role with no running app fails");
-    expect(cui_app_set_custom_title_bar(NULL, 1) == 0, "changing the title bar with no running app fails");
+    expect(cui_app_set_custom_title_bar(NULL, 1) == 0 && cui_app_custom_title_bar(NULL) == 0,
+           "there is no custom title bar without a running app");
     cui_app *app = cui_app_create_with_backdrop(&(cui_app_desc){
         .title = "CUI backdrop test", .width = 420, .height = 300, .hidden = true,
     }, CUI_BACKDROP_WINDOW, 0);
@@ -286,6 +353,7 @@ int main(void) {
     printf("renderer: %s; DirectComposition: %s\n", cui_app_is_software(app) ? "software" : "gpu/opengl",
            composed ? "active" : "not exercised (fallback)");
     if (composed) cui__check_composed_frame(hwnd, false);
+    cui__check_frame_theme(app, hwnd);
     cui_window_backdrop initial = cui_app_backdrop(app);
     expect(initial == CUI_BACKDROP_WINDOW || initial == CUI_BACKDROP_NONE, "startup reports the applied role or opaque fallback");
     expect(cui_app_set_backdrop(NULL, INT32_MAX) == 0, "an unknown role is rejected through the current-app shorthand");
@@ -310,6 +378,7 @@ int main(void) {
 
     RECT before_blur = cui__client_in_screen(hwnd);
     bool always_applied = cui_app_set_backdrop(app, CUI_BACKDROP_BLUR_ALWAYS);
+    if (composed) ShowWindow(hwnd, SW_SHOWNOACTIVATE);   /* also exercise a blur staged on an already drawn, hidden window */
     cui__settle(app);
     if (always_applied) {
         expect(cui_app_backdrop(app) == CUI_BACKDROP_BLUR_ALWAYS, "the always-on blur is active");

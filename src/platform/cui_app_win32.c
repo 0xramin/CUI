@@ -583,9 +583,15 @@ static bool cui__win32_set_custom_title_bar(cui_app *app, bool custom) {
 
     /* Keep the same outer rectangle and window state; only the client/caption
      * boundary changes. WM_NCCALCSIZE reads title_bar synchronously. */
+    int width = w->width, height = w->height;
     app->title_bar = custom;
     UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
-    if (SetWindowPos(hwnd, NULL, 0, 0, 0, 0, flags)) return true;
+    if (SetWindowPos(hwnd, NULL, 0, 0, 0, 0, flags)) {
+        /* The caller may still be inside a UI scope. Let it finish, but don't
+         * present the frame from the old viewport (also on GDI and OpenGL). */
+        if (app->in_frame && (width != w->width || height != w->height)) app->discard_frame = true;
+        return true;
+    }
 
     app->title_bar = !custom;
     if (wanted != style) (void)cui__win32_set_style(hwnd, GWL_STYLE, style);
@@ -791,6 +797,7 @@ static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         PAINTSTRUCT ps;
         BeginPaint(hwnd, &ps);
         EndPaint(hwnd, &ps);
+        if (w && w->composition) app->force_present = true;   /* also after showing an already drawn hidden window */
         if (w && w->in_size_move) cui__app_live_frame(app);
         cui_request_redraw(ui);
         return 0;
@@ -1353,8 +1360,11 @@ void cui__plat_present(cui_app *app, const void *bgra, int width, int height, in
         UINT dpi = cui__win32_dpi(w->hwnd);
         int radius = MulDiv(CUI__WIN32_CORNER_DIP, dpi ? (int)dpi : 96, 96) - cui__win32_visible_border(w->hwnd);
         if (IsZoomed(w->hwnd)) radius = 0;
-        (void)cui__win32_comp_present(w->composition, bgra, width, height, stride,
-                                      CUI_MAX(0, CUI_MIN(radius, CUI__WIN32_MAX_CORNER)), app->title_bar);
+        if (!cui__win32_comp_present(w->composition, bgra, width, height, stride,
+                                     CUI_MAX(0, CUI_MIN(radius, CUI__WIN32_MAX_CORNER)), app->title_bar))
+            app->force_present = true;   /* retry on the next redraw, without spinning on persistent failure */
+        else if (!cui__win32_comp_attach_blur(w->composition))
+            (void)cui_app_set_backdrop(app, CUI_BACKDROP_NONE);
         return;
     }
     if (cui__win32_is_layered_backdrop(app->backdrop.active)) {

@@ -219,6 +219,11 @@ void cui_app_set_title(cui_app *app, const char *title) {
     cui_request_redraw(app->ui);
 }
 
+uint8_t cui_app_custom_title_bar(cui_app *app) {
+    app = cui__app_or_current(app);
+    return app && app->title_bar;
+}
+
 uint8_t cui_app_set_custom_title_bar(cui_app *app, uint8_t custom) {
     app = cui__app_or_current(app);
     if (!app || !app->set_custom_title_bar || !app->set_custom_title_bar(app, custom != 0)) return 0;
@@ -292,6 +297,7 @@ void cui__app_render(cui_app *app) {
         cui_end_frame(app->ui);
         app->in_frame = false;
     }
+    if (app->discard_frame) return;
     const cui_draw_data *dd = cui_get_draw_data(app->ui);
     int w = dd->width_px, h = dd->height_px;
     if (w <= 0 || h <= 0) return;
@@ -319,9 +325,10 @@ void cui__app_render(cui_app *app) {
         cui_sw_render(app->sw, dd, app->sw_pixels, w, h, w * 4, CUI_SW_BGRA);
         int dx, dy, dw, dh;
         bool changed = cui_sw_last_damage(app->sw, &dx, &dy, &dw, &dh);
-        if (app->force_present || !app->presented_once || (changed && !cui__plat_present_part(app, app->sw_pixels, w, h, w * 4, dx, dy, dw, dh)))
+        bool full = app->force_present || !app->presented_once;
+        app->force_present = false;   /* the presenter can request a retry on the next redraw */
+        if (full || (changed && !cui__plat_present_part(app, app->sw_pixels, w, h, w * 4, dx, dy, dw, dh)))
             cui__plat_present(app, app->sw_pixels, w, h, w * 4);
-        app->force_present = false;
     }
     app->presented_once = true;
     app->last_present = cui__plat_now();
@@ -337,6 +344,7 @@ static void cui__app_begin(cui_app *app) {
     app->last_time = now;
     if (dt <= 0) dt = 1.0f / 120.0f;
     cui_begin_frame(app->ui, dt);
+    app->discard_frame = false;
     app->in_frame = true;
 }
 

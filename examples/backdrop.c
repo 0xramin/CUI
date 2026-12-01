@@ -47,13 +47,12 @@ static cui_window_backdrop cui__backdrop_from_env(void) {
 int main(void) {
     cui_window_backdrop requested = cui__backdrop_from_env();
     const char *title_bar = getenv("CUI_CUSTOM_TITLE_BAR");
-    bool custom = title_bar && !strcmp(title_bar, "1");
     cui_app *app = cui_app_create_with_backdrop(&(cui_app_desc){
         .title = "CUI backdrop",
         .width = 540,
         .height = 420,
         .follow_system_theme = true,
-        .custom_title_bar = custom,
+        .custom_title_bar = title_bar && !strcmp(title_bar, "1"),
     }, requested, 191);
     if (!app) return 1;
     cui_window_backdrop current = cui_app_backdrop(app);   /* the role in use after fallback */
@@ -62,6 +61,7 @@ int main(void) {
     float opacity = 191;
     while (cui_app_frame(app)) {
         cui_ctx *ui = cui_app_ui(app);
+        bool custom = cui_app_custom_title_bar(app) != 0;
         if (custom) cui_title_bar(ui, "title", .title = "CUI backdrop") {}
         bool dark = cui_get_theme_mode(ui) == CUI_THEME_DARK;
         bool toggle_theme = cui_key_pressed(ui, CUI_KEY_D);
@@ -97,8 +97,10 @@ int main(void) {
             cui_row(ui, .gap = 8) {
                 if (cui_button(ui, "Opaque", .variant = cui__mode_variant(current, CUI_BACKDROP_NONE)))
                     next = CUI_BACKDROP_NONE;
-                if (cui_button(ui, dark ? "Light theme" : "Dark theme")) toggle_theme = true;
-                if (win32 && cui_button(ui, custom ? "Native title bar" : "Custom title bar")) toggle_caption = true;
+                if (cui_button(ui, "Dark theme", .selected = dark, .tooltip = "Toggle light or dark theme", .shortcut = "D"))
+                    toggle_theme = true;
+                if (win32 && cui_button(ui, "Custom title bar", .selected = custom, .tooltip = "Toggle native or custom title bar", .shortcut = "T"))
+                    toggle_caption = true;
             }
             cui_textf(ui, "Current: %s (press 1-7)", cui__backdrop_name(current));
             if (caption_unavailable) cui_secondary(ui, "The native title bar is unavailable in this mode.");
@@ -123,8 +125,7 @@ int main(void) {
         }
         if (toggle_caption) {
             caption_unavailable = !cui_app_set_custom_title_bar(app, !custom);
-            if (!caption_unavailable) custom = !custom;
-            else cui_request_redraw(ui);
+            if (caption_unavailable) cui_request_redraw(ui);
         }
     }
     cui_app_destroy(app);

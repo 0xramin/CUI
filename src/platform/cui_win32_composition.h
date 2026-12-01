@@ -13,6 +13,7 @@ typedef struct cui__win32_comp cui__win32_comp;
 cui__win32_comp *cui__win32_comp_create(HWND hwnd, int width, int height);
 void cui__win32_comp_destroy(cui__win32_comp *c);
 bool cui__win32_comp_blur(cui__win32_comp *c, bool enabled);
+bool cui__win32_comp_attach_blur(cui__win32_comp *c);   /* finish pending blur after a visible present */
 bool cui__win32_comp_present(cui__win32_comp *c, const void *pixels, int width, int height,
                              int stride, int radius, bool round_top);
 
