@@ -5,12 +5,10 @@
  * none; the Windows names mica, mica-alt, acrylic, acrylic-legacy and
  * transparent are accepted too).
  *
- * Translucent and Blur (always) use a per-pixel layered window. Windows draws
- * no system title bar, border or shadow for such a window, and this example
- * does not draw one either: those two modes have no title bar. The example
- * says so on screen; switch to another mode for the system title bar, or use
- * Alt+F4 to close the window. An app that wants its own bar in a layered mode
- * can set custom_title_bar and draw cui_title_bar; see examples/titlebar.c. */
+ * On supported Win32 software windows all modes keep the native frame.
+ * Press D to switch themes or T to switch title bars on Win32. Set
+ * CUI_CUSTOM_TITLE_BAR=1 to start with the app-drawn title bar.
+ * Alt+F4 also closes the window when a layered fallback has no caption. */
 #include <cui/cui.h>
 #include <cui/cui_app.h>
 
@@ -27,10 +25,6 @@ static const char *cui__backdrop_name(cui_window_backdrop backdrop) {
     case CUI_BACKDROP_TRANSLUCENT: return "Translucent";
     default: return "Opaque";
     }
-}
-
-static bool cui__layered_backdrop(cui_window_backdrop backdrop) {
-    return backdrop == CUI_BACKDROP_TRANSLUCENT || backdrop == CUI_BACKDROP_BLUR_ALWAYS;
 }
 
 static cui_button_variant cui__mode_variant(cui_window_backdrop current, cui_window_backdrop mode) {
@@ -52,17 +46,26 @@ static cui_window_backdrop cui__backdrop_from_env(void) {
 
 int main(void) {
     cui_window_backdrop requested = cui__backdrop_from_env();
+    const char *title_bar = getenv("CUI_CUSTOM_TITLE_BAR");
+    bool custom = title_bar && !strcmp(title_bar, "1");
     cui_app *app = cui_app_create_with_backdrop(&(cui_app_desc){
         .title = "CUI backdrop",
         .width = 540,
         .height = 420,
         .follow_system_theme = true,
+        .custom_title_bar = custom,
     }, requested, 191);
     if (!app) return 1;
     cui_window_backdrop current = cui_app_backdrop(app);   /* the role in use after fallback */
+    bool win32 = !strcmp(cui_app_backend(app), "win32");
+    bool caption_unavailable = false;
     float opacity = 191;
     while (cui_app_frame(app)) {
         cui_ctx *ui = cui_app_ui(app);
+        if (custom) cui_title_bar(ui, "title", .title = "CUI backdrop") {}
+        bool dark = cui_get_theme_mode(ui) == CUI_THEME_DARK;
+        bool toggle_theme = cui_key_pressed(ui, CUI_KEY_D);
+        bool toggle_caption = win32 && cui_key_pressed(ui, CUI_KEY_T);
         cui_window_backdrop next = -1;   /* no selection this frame */
         if (cui_key_pressed(ui, CUI_KEY_1)) next = CUI_BACKDROP_WINDOW;
         if (cui_key_pressed(ui, CUI_KEY_2)) next = CUI_BACKDROP_SIDEBAR;
@@ -91,23 +94,37 @@ int main(void) {
                 if (cui_button(ui, "Translucent", .variant = cui__mode_variant(current, CUI_BACKDROP_TRANSLUCENT)))
                     next = CUI_BACKDROP_TRANSLUCENT;
             }
-            if (cui_button(ui, "Opaque", .variant = cui__mode_variant(current, CUI_BACKDROP_NONE)))
-                next = CUI_BACKDROP_NONE;
-            if (next >= 0) {
-                requested = next;
-                (void)cui_app_set_backdrop(app, requested);
-                current = cui_app_backdrop(app);
+            cui_row(ui, .gap = 8) {
+                if (cui_button(ui, "Opaque", .variant = cui__mode_variant(current, CUI_BACKDROP_NONE)))
+                    next = CUI_BACKDROP_NONE;
+                if (cui_button(ui, dark ? "Light theme" : "Dark theme")) toggle_theme = true;
+                if (win32 && cui_button(ui, custom ? "Native title bar" : "Custom title bar")) toggle_caption = true;
             }
             cui_textf(ui, "Current: %s (press 1-7)", cui__backdrop_name(current));
+            if (caption_unavailable) cui_secondary(ui, "The native title bar is unavailable in this mode.");
             if (requested != current)
                 cui_textf(ui, "%s is not available for this window.", cui__backdrop_name(requested));
             if (current == CUI_BACKDROP_TRANSLUCENT) {
                 cui_slider(ui, "Opacity", &opacity, 0, 255, .format = "%.0f");
                 cui_app_set_opacity(app, (uint8_t)opacity);
             }
-            if (cui__layered_backdrop(current)) {
-                cui_secondary(ui, "This mode uses a layered window: Windows draws no title bar, border or shadow for it. Switch to another mode for the system title bar; Alt+F4 closes the window.");
-            }
+            if (!custom && (current == CUI_BACKDROP_TRANSLUCENT || current == CUI_BACKDROP_BLUR_ALWAYS))
+                cui_secondary(ui, "Alt+F4 closes the window, including when a fallback has no system title bar.");
+        }
+        if (toggle_theme) {
+            cui_app_follow_system_theme(app, false);
+            cui_set_theme(ui, dark ? CUI_THEME_LIGHT : CUI_THEME_DARK);
+        }
+        if (next >= 0) {
+            requested = next;
+            (void)cui_app_set_backdrop(app, requested);
+            current = cui_app_backdrop(app);
+            caption_unavailable = false;
+        }
+        if (toggle_caption) {
+            caption_unavailable = !cui_app_set_custom_title_bar(app, !custom);
+            if (!caption_unavailable) custom = !custom;
+            else cui_request_redraw(ui);
         }
     }
     cui_app_destroy(app);

@@ -46,14 +46,11 @@ static bool cui__app_known_backdrop(cui_window_backdrop role) {
     return role >= CUI_BACKDROP_NONE && role <= CUI_BACKDROP_POPOVER;
 }
 
-cui_app *cui_app_create(const cui_app_desc *desc) {
-    return cui_app_create_with_backdrop(desc, CUI_BACKDROP_NONE, 0);
-}
-
-cui_app *cui_app_create_with_backdrop(const cui_app_desc *desc, cui_window_backdrop backdrop, uint8_t opacity) {
+static cui_app *cui__app_create(const cui_app_desc *desc, cui_window_backdrop backdrop, uint8_t opacity, bool opt_in) {
     cui_app *app = calloc(1, sizeof *app);
     if (!app) return NULL;
     if (desc) app->desc = *desc;
+    app->backdrop.opt_in = opt_in && cui__app_known_backdrop(backdrop);
     app->backdrop.initial = cui__app_known_backdrop(backdrop) ? backdrop : CUI_BACKDROP_NONE;
     app->backdrop.opacity = opacity;
     cui_app_desc *d = &app->desc;
@@ -118,7 +115,8 @@ cui_app *cui_app_create_with_backdrop(const cui_app_desc *desc, cui_window_backd
         if (!app->gpu) fprintf(stderr, "cui: the %s renderer is unavailable\n", CUI__APP_GPU_NAME);
     }
 #endif
-    bool want_gl = !app->gpu && d->renderer != CUI_RENDERER_SOFTWARE && !cui__env_is("CUI_RENDERER", "software");
+    bool want_gl = !app->gpu && !app->backdrop.software_presenter && d->renderer != CUI_RENDERER_SOFTWARE &&
+                   !cui__env_is("CUI_RENDERER", "software");
     if (want_gl && cui__plat_gl_create(app, !d->no_vsync)) {
         app->gl = cui_gl_create(cui__plat_gl_proc);
         /* OpenGL drawn on the CPU (a virtual machine, a remote session) costs several times
@@ -173,6 +171,14 @@ cui_app *cui_app_create_with_backdrop(const cui_app_desc *desc, cui_window_backd
     return app;
 }
 
+cui_app *cui_app_create(const cui_app_desc *desc) {
+    return cui__app_create(desc, CUI_BACKDROP_NONE, 0, false);
+}
+
+cui_app *cui_app_create_with_backdrop(const cui_app_desc *desc, cui_window_backdrop backdrop, uint8_t opacity) {
+    return cui__app_create(desc, backdrop, opacity, true);
+}
+
 void cui_app_destroy(cui_app *app) {
     if (!app) return;
     if (cui__current_app == app) cui__current_app = NULL;
@@ -211,6 +217,14 @@ void cui_app_set_title(cui_app *app, const char *title) {
     cui__plat_set_title(app, app->title);
     app->force_present = true;   /* a layered title bar is part of the presented frame */
     cui_request_redraw(app->ui);
+}
+
+uint8_t cui_app_set_custom_title_bar(cui_app *app, uint8_t custom) {
+    app = cui__app_or_current(app);
+    if (!app || !app->set_custom_title_bar || !app->set_custom_title_bar(app, custom != 0)) return 0;
+    app->force_present = true;
+    cui_request_redraw(app->ui);
+    return 1;
 }
 
 uint8_t cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
@@ -402,13 +416,7 @@ void cui__app_live_frame(cui_app *app) {
     app->in_live_resize = false;
 }
 
-int cui_app_run(const cui_app_desc *desc, void (*frame)(cui_ctx *ui, void *user), void *user) {
-    return cui_app_run_with_backdrop(desc, CUI_BACKDROP_NONE, 0, frame, user);
-}
-
-int cui_app_run_with_backdrop(const cui_app_desc *desc, cui_window_backdrop backdrop, uint8_t opacity,
-                              void (*frame)(cui_ctx *ui, void *user), void *user) {
-    cui_app *app = cui_app_create_with_backdrop(desc, backdrop, opacity);
+static int cui__app_run(cui_app *app, void (*frame)(cui_ctx *ui, void *user), void *user) {
     if (!app) return 1;
     app->frame_cb = frame;
     app->frame_user = user;
@@ -417,6 +425,15 @@ int cui_app_run_with_backdrop(const cui_app_desc *desc, cui_window_backdrop back
     }
     cui_app_destroy(app);
     return 0;
+}
+
+int cui_app_run(const cui_app_desc *desc, void (*frame)(cui_ctx *ui, void *user), void *user) {
+    return cui__app_run(cui_app_create(desc), frame, user);
+}
+
+int cui_app_run_with_backdrop(const cui_app_desc *desc, cui_window_backdrop backdrop, uint8_t opacity,
+                              void (*frame)(cui_ctx *ui, void *user), void *user) {
+    return cui__app_run(cui_app_create_with_backdrop(desc, backdrop, opacity), frame, user);
 }
 
 /** Renders a complete screenshot of the current UI. */

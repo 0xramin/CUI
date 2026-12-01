@@ -11,6 +11,8 @@ struct cui_app {
     cui_app_desc desc;
     struct {
         cui_window_backdrop initial;   /* requested at creation; the backend may choose an alpha-capable surface */
+        bool opt_in;                   /* created with the explicit backdrop API, even for NONE */
+        bool software_presenter;       /* the chosen native window presents software frames */
         cui_window_backdrop active;
         uint8_t opacity;                /* used only by TRANSLUCENT */
         /* Optional: switch the native window and return the role actually applied (NONE on
@@ -39,7 +41,8 @@ struct cui_app {
     void *frame_user;
     bool in_live_resize;
     void *plat;                /* backend state */
-    bool title_bar;            /* desc.custom_title_bar took effect: the system's title bar is gone */
+    bool title_bar;            /* the app draws the caption instead of the system */
+    bool (*set_custom_title_bar)(cui_app *app, bool custom);   /* optional window-thread frame change */
     char *clipboard;           /* last clipboard string handed to CUI */
     const char *screenshot_path;  /* CUI_SCREENSHOT: save a PNG and quit */
     int screenshot_frames;

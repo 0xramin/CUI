@@ -33,6 +33,7 @@ static int cui__legacy_mica(HWND hwnd) {
 }
 
 static bool cui__is_layered(HWND hwnd) { return (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0; }
+static bool cui__is_composed(HWND hwnd) { return (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & 0x00200000L) != 0; }
 
 static bool cui__step(cui_app *app) {
     if (!cui_app_frame(app)) return false;
@@ -90,6 +91,35 @@ static void cui__check_layered_frame(HWND hwnd) {
     if (clip) DeleteObject(clip);
 }
 
+static void cui__check_composed_frame(HWND hwnd, bool custom) {
+    RECT client = cui__client_in_screen(hwnd), outer;
+    expect(cui__is_composed(hwnd) && !cui__is_layered(hwnd), "DirectComposition stays non-layered");
+    if (GetWindowRect(hwnd, &outer)) {
+        if (custom) {
+            LONG x = (outer.left + outer.right) / 2, y = (outer.top + outer.bottom) / 2;
+            expect(cui__backdrop_hit(hwnd, outer.left + 1, y) == HTLEFT &&
+                   cui__backdrop_hit(hwnd, outer.right - 2, y) == HTRIGHT &&
+                   cui__backdrop_hit(hwnd, x, outer.top + 1) == HTTOP &&
+                   cui__backdrop_hit(hwnd, x, outer.bottom - 2) == HTBOTTOM &&
+                   cui__backdrop_hit(hwnd, outer.left + 1, outer.top + 1) == HTTOPLEFT &&
+                   cui__backdrop_hit(hwnd, outer.right - 2, outer.top + 1) == HTTOPRIGHT &&
+                   cui__backdrop_hit(hwnd, outer.left + 1, outer.bottom - 2) == HTBOTTOMLEFT &&
+                   cui__backdrop_hit(hwnd, outer.right - 2, outer.bottom - 2) == HTBOTTOMRIGHT,
+                   "all composed custom-caption edges and corners resize");
+            expect(client.top - outer.top < client.left - outer.left, "the custom caption does not reserve a system title bar");
+        } else {
+            expect((GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION &&
+                   client.top - outer.top > client.left - outer.left,
+                   "the composed window keeps its native caption and frame");
+        }
+    } else {
+        expect(false, "read the composed outer window bounds");
+    }
+    HRGN clip = CreateRectRgn(0, 0, 0, 0);
+    expect(clip && GetWindowRgn(hwnd, clip) == ERROR, "the composed presenter does not install a layered region");
+    if (clip) DeleteObject(clip);
+}
+
 static void cui__check_opaque(cui_app *app, HWND hwnd) {
     expect(cui_app_backdrop(app) == CUI_BACKDROP_NONE, "opaque mode is the active backdrop");
     expect(!cui__is_layered(hwnd), "opaque mode is not layered");
@@ -128,10 +158,13 @@ static void cui__check_translucent(cui_app *app, HWND hwnd) {
         return;
     }
     expect(cui_app_backdrop(app) == CUI_BACKDROP_TRANSLUCENT, "the translucent mode is the active backdrop");
-    expect(cui__is_layered(hwnd), "the translucent mode uses a layered window for its per-pixel alpha");
-    cui__check_layered_frame(hwnd);
+    if (cui__is_composed(hwnd)) cui__check_composed_frame(hwnd, false);
+    else {
+        expect(cui__is_layered(hwnd), "fallback translucency uses a layered window for its per-pixel alpha");
+        cui__check_layered_frame(hwnd);
+    }
     RECT in = cui__client_in_screen(hwnd);
-    expect(EqualRect(&before, &in), "entering a layered mode preserves the content size and position");
+    expect(EqualRect(&before, &in), "entering translucent mode preserves the content size and position");
     int type = cui__backdrop_type(hwnd);
     printf("translucent DWM backdrop type: %d\n", type);
     expect(type == -1 || type == 1, "the translucent mode leaves the DWM material off");
@@ -168,6 +201,26 @@ static void cui__check_work_area(HWND hwnd) {
     }
 }
 
+static void cui__check_caption_round_trip(cui_app *app, HWND hwnd, bool starts_custom) {
+    RECT before = {0}, after = {0};
+    GetWindowRect(hwnd, &before);
+    RECT client = cui__client_in_screen(hwnd);
+    cui_window_backdrop role = cui_app_backdrop(app);
+    expect(cui_app_set_custom_title_bar(app, !starts_custom) == 1, "switch the title bar on the existing window");
+    cui__settle(app);
+    RECT switched = cui__client_in_screen(hwnd);
+    expect(starts_custom ? switched.top > client.top : switched.top < client.top,
+           "the native title bar takes client height; the custom title bar returns it");
+    expect(GetWindowRect(hwnd, &after) && EqualRect(&before, &after) &&
+           cui_app_native_window(app) == hwnd && cui_app_backdrop(app) == role,
+           "switching the title bar preserves outer bounds, HWND, and backdrop");
+    if (cui__is_composed(hwnd)) cui__check_composed_frame(hwnd, !starts_custom);
+    expect(cui_app_set_custom_title_bar(app, starts_custom) == 1, "restore the original title bar");
+    cui__settle(app);
+    RECT restored = cui__client_in_screen(hwnd);
+    expect(EqualRect(&client, &restored), "restoring the title bar restores client geometry");
+}
+
 static void cui__check_custom_backdrops(void) {
     cui_app *app = cui_app_create_with_backdrop(&(cui_app_desc){
         .title = "CUI custom backdrop test", .width = 420, .height = 300, .custom_title_bar = true,
@@ -178,8 +231,12 @@ static void cui__check_custom_backdrops(void) {
     cui__settle(app);
     RECT before = cui__client_in_screen(hwnd);
     bool blur = cui_app_backdrop(app) == CUI_BACKDROP_BLUR;
+    bool composed = cui__is_composed(hwnd);
+    if (composed) cui__check_composed_frame(hwnd, true);
+    cui__check_caption_round_trip(app, hwnd, true);
     if (blur) {
-        expect((GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION, "DWM glass cannot draw a duplicate caption on a custom bar");
+        if (!composed)
+            expect((GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION, "DWM glass cannot draw a duplicate caption on a custom bar");
         cui_app_maximize(app);
         cui__settle(app);
         cui__check_work_area(hwnd);
@@ -193,7 +250,8 @@ static void cui__check_custom_backdrops(void) {
         cui__check_work_area(hwnd);
         cui_app_restore(app);
         cui__settle(app);
-        cui__check_layered_frame(hwnd);
+        if (composed) cui__check_composed_frame(hwnd, true);
+        else cui__check_layered_frame(hwnd);
         RECT in = cui__client_in_screen(hwnd);
         expect(EqualRect(&before, &in), "switching backdrops while maximized preserves the restore rectangle");
         cui_app_maximize(app);
@@ -206,7 +264,8 @@ static void cui__check_custom_backdrops(void) {
     }
     if (blur) {
         expect(cui_app_set_backdrop(app, CUI_BACKDROP_BLUR), "switch back to glass at runtime");
-        expect((GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION, "a custom title bar stays captionless after changing roles");
+        if (!composed)
+            expect((GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION, "a custom title bar stays captionless after changing roles");
         cui__settle(app);
         cui__check_work_area(hwnd);
     }
@@ -216,13 +275,17 @@ static void cui__check_custom_backdrops(void) {
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     expect(cui_app_set_backdrop(NULL, CUI_BACKDROP_NONE) == 0, "setting a role with no running app fails");
+    expect(cui_app_set_custom_title_bar(NULL, 1) == 0, "changing the title bar with no running app fails");
     cui_app *app = cui_app_create_with_backdrop(&(cui_app_desc){
         .title = "CUI backdrop test", .width = 420, .height = 300, .hidden = true,
     }, CUI_BACKDROP_WINDOW, 0);
     if (!app) { printf("fail: create a window with a window material\n"); return 1; }
     HWND hwnd = cui_app_native_window(app);
     cui__settle(app);
-    printf("renderer: %s\n", cui_app_is_software(app) ? "software" : "gpu/opengl");
+    bool composed = cui__is_composed(hwnd);
+    printf("renderer: %s; DirectComposition: %s\n", cui_app_is_software(app) ? "software" : "gpu/opengl",
+           composed ? "active" : "not exercised (fallback)");
+    if (composed) cui__check_composed_frame(hwnd, false);
     cui_window_backdrop initial = cui_app_backdrop(app);
     expect(initial == CUI_BACKDROP_WINDOW || initial == CUI_BACKDROP_NONE, "startup reports the applied role or opaque fallback");
     expect(cui_app_set_backdrop(NULL, INT32_MAX) == 0, "an unknown role is rejected through the current-app shorthand");
@@ -252,11 +315,15 @@ int main(void) {
         expect(cui_app_backdrop(app) == CUI_BACKDROP_BLUR_ALWAYS, "the always-on blur is active");
         int type = cui__backdrop_type(hwnd);
         expect(type == -1 || type == 1, "the always-on blur leaves the DWM material off");
-        expect(cui__is_layered(hwnd), "the always-on blur uses a layered window for its per-pixel alpha");
-        cui__check_layered_frame(hwnd);
+        if (composed) cui__check_caption_round_trip(app, hwnd, false);
+        else {
+            expect(cui_app_set_custom_title_bar(app, 0) == 0, "a layered window cannot switch to a native title bar");
+            expect(cui__is_layered(hwnd), "fallback always-on blur uses a layered window for its per-pixel alpha");
+            cui__check_layered_frame(hwnd);
+        }
         expect(cui__frame_alpha(app) == 0, "the always-on blur clears the frame background to alpha 0");
         RECT in = cui__client_in_screen(hwnd);
-        expect(EqualRect(&before_blur, &in), "switching from a system frame to layered blur preserves the content size and position");
+        expect(EqualRect(&before_blur, &in), "switching to always-on blur preserves the content size and position");
     } else {
         cui__check_opaque(app, hwnd);
     }
@@ -271,6 +338,16 @@ int main(void) {
     expect(grown.x > before.x || grown.y > before.y, "the alpha surface follows a larger window");
 
     cui__check_translucent(app, hwnd);
+    if (composed) {
+        expect(cui_app_native_window(app) == hwnd && cui__is_composed(hwnd), "mode switches keep the composed HWND");
+        if (always_applied) {
+            expect(cui_app_set_backdrop(app, CUI_BACKDROP_BLUR_ALWAYS), "the host backdrop can be enabled again");
+            cui__settle(app);
+            expect(cui_app_set_backdrop(app, CUI_BACKDROP_NONE), "the host backdrop can be disabled again");
+            cui__settle(app);
+            cui__check_opaque(app, hwnd);
+        }
+    }
 
     cui_app_destroy(app);
     cui__check_custom_backdrops();

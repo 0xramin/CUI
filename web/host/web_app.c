@@ -51,6 +51,8 @@ bool cui_app_frame(cui_app *app) { (void)app; return false; }
 cui_ctx *cui_app_ui(cui_app *app) { (void)app; return NULL; }
 void cui_app_quit(cui_app *app) { (void)app; }
 void cui_app_set_title(cui_app *app, const char *title) { (void)app; (void)title; }
+uint8_t cui_app_set_custom_title_bar(cui_app *app, uint8_t custom) { (void)app; (void)custom; return 0; }
+void cui_app_follow_system_theme(cui_app *app, bool follow) { (void)app; (void)follow; }
 uint8_t cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop) { (void)app; return app_frame && backdrop == CUI_BACKDROP_NONE; }
 cui_window_backdrop cui_app_backdrop(cui_app *app) { (void)app; return CUI_BACKDROP_NONE; }
 void cui_app_set_opacity(cui_app *app, uint8_t opacity) { (void)app; (void)opacity; }

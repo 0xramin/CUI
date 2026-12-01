@@ -15,6 +15,7 @@
 #include <shellapi.h>
 #include <imm.h>
 #include <dwmapi.h>
+#include "cui_win32_composition.h"
 
 #ifndef WM_DPICHANGED
 #define WM_DPICHANGED 0x02E0
@@ -64,6 +65,7 @@ enum { CUI__WIN32_CORNER_DIP = 8, CUI__WIN32_MAX_CORNER = 64 };
 
 typedef struct {
     HWND hwnd;
+    cui__win32_comp *composition;
     HDC hdc;
     HGLRC glrc;
     int width, height;     /* client pixels */
@@ -212,12 +214,26 @@ static bool cui__win32_is_layered_backdrop(cui_window_backdrop backdrop) {
 }
 
 static bool cui__win32_software_glass(const cui_app *app) {
-    return app->sw && app->backdrop.active != CUI_BACKDROP_NONE &&
+    const cui__win32 *w = app->plat;
+    return app->sw && w && !w->composition && app->backdrop.active != CUI_BACKDROP_NONE &&
            !cui__win32_is_layered_backdrop(app->backdrop.active);
 }
 
 static cui_window_backdrop cui__win32_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
     cui__win32 *w = cui__w(app);
+    if (w->composition) {
+        int type = CUI__DWMSBT_NONE;
+        if (backdrop == CUI_BACKDROP_WINDOW) type = CUI__DWMSBT_MAINWINDOW;
+        else if (backdrop == CUI_BACKDROP_SIDEBAR) type = CUI__DWMSBT_TABBEDWINDOW;
+        else if (backdrop == CUI_BACKDROP_POPOVER || backdrop == CUI_BACKDROP_BLUR) type = CUI__DWMSBT_TRANSIENTWINDOW;
+        bool always = backdrop == CUI_BACKDROP_BLUR_ALWAYS;
+        if (!always && !cui__win32_comp_blur(w->composition, false)) return app->backdrop.active;
+        if (SUCCEEDED(DwmSetWindowAttribute(w->hwnd, CUI__DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof type)) &&
+            (!always || cui__win32_comp_blur(w->composition, true))) return backdrop;
+        type = CUI__DWMSBT_NONE;
+        DwmSetWindowAttribute(w->hwnd, CUI__DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof type);
+        return CUI_BACKDROP_NONE;
+    }
     /* An opaque swapchain or GL format cannot preserve the frame's alpha. */
     if (app->gpu || (app->gl && !w->gl_composed)) backdrop = CUI_BACKDROP_NONE;
     if (backdrop == app->backdrop.active) return backdrop;
@@ -265,7 +281,7 @@ static void cui__win32_sync_frame_theme(cui_app *app) {
     if (!w || !w->hwnd || dark == w->frame_dark) return;
     w->frame_dark = dark;
     cui__win32_dark_titlebar(w->hwnd, dark != 0);
-    if (app->backdrop.active == CUI_BACKDROP_BLUR_ALWAYS)
+    if (!w->composition && app->backdrop.active == CUI_BACKDROP_BLUR_ALWAYS)
         (void)cui__win32_legacy_acrylic(w->hwnd, true, dark != 0);
 }
 
@@ -451,10 +467,19 @@ static RECT cui__win32_frame_at(bool title_bar, DWORD style, UINT dpi) {
     return r;
 }
 
+static int cui__win32_visible_border(HWND hwnd) {
+    UINT border = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(hwnd, 37 /* DWMWA_VISIBLE_FRAME_BORDER_THICKNESS */, &border, sizeof border)))
+        return (int)border;
+    return 1;
+}
+
 /* The frame around the window's content at its DPI, in the normal state. */
 static RECT cui__win32_frame(cui_app *app, HWND hwnd) {
     if (cui__win32_layered(hwnd)) return (RECT){0};
-    return cui__win32_frame_at(app->title_bar, (DWORD)GetWindowLongW(hwnd, GWL_STYLE), cui__win32_dpi(hwnd));
+    RECT r = cui__win32_frame_at(app->title_bar, (DWORD)GetWindowLongW(hwnd, GWL_STYLE), cui__win32_dpi(hwnd));
+    if (app->title_bar && cui__w(app)->composition) r.top = -cui__win32_visible_border(hwnd);
+    return r;
 }
 
 static bool cui__win32_set_style(HWND hwnd, int index, LONG_PTR value) {
@@ -472,6 +497,13 @@ static bool cui__win32_set_region(cui__win32 *w, HRGN region) {
     return applied;
 }
 
+/* Full-window glass can paint a duplicate caption even after WM_NCCALCSIZE
+ * removed it. Keep WS_DLGFRAME for sizing, but drop the WS_BORDER half of
+ * WS_CAPTION. A composition window does not extend its glass this way. */
+static LONG_PTR cui__win32_caption_style(LONG_PTR style, bool custom, bool glass) {
+    return custom && glass ? style & ~(LONG_PTR)WS_BORDER : style | WS_CAPTION;
+}
+
 /* A backdrop change moves the content rectangle: from an ordinary window with
  * frame bands to one that fills its bounds, or back. Relying on WM_NCCALCSIZE
  * leaves DWM recomposing from stale pixels, which flashes and can show stale
@@ -483,11 +515,7 @@ static bool cui__win32_set_backdrop_frame(cui_app *app, bool layered, bool mater
     HWND hwnd = w->hwnd;
     LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-    /* Full-window glass can make DWM paint a caption even though WM_NCCALCSIZE
-     * left it no space. WS_CAPTION is WS_DLGFRAME | WS_BORDER; keep just the
-     * dialog-frame bit to retain the same sizing metrics without a caption. */
-    LONG_PTR wanted_style = style;
-    if (app->title_bar) wanted_style = material ? style & ~(LONG_PTR)WS_BORDER : style | WS_CAPTION;
+    LONG_PTR wanted_style = app->title_bar ? cui__win32_caption_style(style, true, material) : style;
     LONG_PTR wanted_ex = layered ? ex | WS_EX_LAYERED : ex & ~(LONG_PTR)WS_EX_LAYERED;
     if (wanted_style == style && wanted_ex == ex) return true;
 
@@ -538,6 +566,30 @@ rollback:
     if (wanted_ex != ex) (void)cui__win32_set_style(hwnd, GWL_EXSTYLE, ex);
     if (placement_changed) (void)SetWindowPlacement(hwnd, &saved);
     (void)SetWindowPos(hwnd, NULL, outer.left, outer.top, outer.right - outer.left, outer.bottom - outer.top, flags);
+    return false;
+}
+
+static bool cui__win32_set_custom_title_bar(cui_app *app, bool custom) {
+    cui__win32 *w = cui__w(app);
+    HWND hwnd = w->hwnd;
+    bool layered = cui__win32_layered(hwnd);
+    if (!custom && layered) return false;
+    if (custom == app->title_bar) return true;
+
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    bool glass = !w->composition && !layered && app->backdrop.active != CUI_BACKDROP_NONE;
+    LONG_PTR wanted = cui__win32_caption_style(style, custom, glass);
+    if (wanted != style && !cui__win32_set_style(hwnd, GWL_STYLE, wanted)) return false;
+
+    /* Keep the same outer rectangle and window state; only the client/caption
+     * boundary changes. WM_NCCALCSIZE reads title_bar synchronously. */
+    app->title_bar = custom;
+    UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+    if (SetWindowPos(hwnd, NULL, 0, 0, 0, 0, flags)) return true;
+
+    app->title_bar = !custom;
+    if (wanted != style) (void)cui__win32_set_style(hwnd, GWL_STYLE, style);
+    (void)SetWindowPos(hwnd, NULL, 0, 0, 0, 0, flags);
     return false;
 }
 
@@ -620,13 +672,29 @@ static bool cui__win32_frame_message(cui_app *app, HWND hwnd, UINT msg, WPARAM w
             r->left -= f.left;
             r->right -= f.right;
             r->bottom -= f.bottom;
-            if (IsZoomed(hwnd)) r->top += f.bottom;   /* maximized, the border hangs off the screen */
+            r->top += IsZoomed(hwnd) ? f.bottom : -f.top;   /* maximized, the border hangs off the screen */
         }
         *out = 0;
         return true;
     }
     case WM_NCHITTEST: {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (w->composition && !IsZoomed(hwnd) && (GetWindowLongW(hwnd, GWL_STYLE) & WS_THICKFRAME)) {
+            RECT r;
+            UINT dpi = cui__win32_dpi(hwnd);
+            int pad = cui__win32_metric(SM_CXPADDEDBORDER, dpi);
+            int x = cui__win32_metric(SM_CXSIZEFRAME, dpi) + pad;
+            int y = cui__win32_metric(SM_CYSIZEFRAME, dpi) + pad;
+            if (GetWindowRect(hwnd, &r) && PtInRect(&r, p)) {
+                int col = p.x < r.left + x ? 0 : p.x >= r.right - x ? 2 : 1;
+                int row = p.y < r.top + y ? 0 : p.y >= r.bottom - y ? 2 : 1;
+                static const LRESULT hit[3][3] = {
+                    { HTTOPLEFT, HTTOP, HTTOPRIGHT }, { HTLEFT, HTCLIENT, HTRIGHT },
+                    { HTBOTTOMLEFT, HTBOTTOM, HTBOTTOMRIGHT }
+                };
+                if (row != 1 || col != 1) { *out = hit[row][col]; return true; }
+            }
+        }
         ScreenToClient(hwnd, &p);
         *out = layered ? cui__win32_layered_hit(hwnd, p) : DefWindowProcW(hwnd, msg, wp, lp);
         if (*out != HTCLIENT || !app->title_bar) return true;
@@ -872,6 +940,16 @@ static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+/* NOREDIRECTIONBITMAP is a creation-time choice. Don't opt ordinary windows
+ * or apps that explicitly requested GL or a GPU renderer into this presenter. */
+static bool cui__win32_wants_composition(const cui_app *app) {
+    const char *renderer = getenv("CUI_RENDERER");
+    return app->backdrop.opt_in && app->desc.renderer != CUI_RENDERER_GPU &&
+        (!renderer || (strcmp(renderer, "gpu") && strcmp(renderer, "d3d12"))) &&
+        ((renderer && !strcmp(renderer, "software")) ||
+         (app->desc.renderer != CUI_RENDERER_OPENGL && (!renderer || strcmp(renderer, "opengl"))));
+}
+
 bool cui__plat_init(cui_app *app) {
     cui__win32_dpi_awareness();
     cui__win32 *w = calloc(1, sizeof *w);
@@ -908,9 +986,31 @@ bool cui__plat_init(cui_app *app) {
         if (app->title_bar) caption.bottom = pl->y + GetSystemMetrics(SM_CYCAPTION);   /* the bar is the content's top */
         if (MonitorFromRect(&caption, MONITOR_DEFAULTTONULL)) { left = caption.left; top = caption.top; }
     }
-    w->hwnd = CreateWindowExW(0, wc.lpszClassName, title, style, left, top, r.right - r.left, r.bottom - r.top,
-                              NULL, NULL, inst, app);
+    if (cui__win32_wants_composition(app)) {
+        w->hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, title, style, left, top,
+                                  r.right - r.left, r.bottom - r.top, NULL, NULL, inst, app);
+        if (w->hwnd) {
+            RECT cr = {0};
+            int type;
+            /* Preserve the old path on systems without Windows 11's material API. */
+            if (SUCCEEDED(DwmGetWindowAttribute(w->hwnd, CUI__DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof type)) &&
+                GetClientRect(w->hwnd, &cr) && cr.right > 0 && cr.bottom > 0)
+                w->composition = cui__win32_comp_create(w->hwnd, cr.right, cr.bottom);
+            if (!w->composition) {
+                SetWindowLongPtrW(w->hwnd, GWLP_USERDATA, 0);
+                DestroyWindow(w->hwnd);
+                w->hwnd = NULL;
+            } else if (app->title_bar) {
+                SetWindowPos(w->hwnd, NULL, 0, 0, 0, 0,
+                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            }
+        }
+    }
+    if (!w->hwnd)
+        w->hwnd = CreateWindowExW(0, wc.lpszClassName, title, style, left, top, r.right - r.left, r.bottom - r.top,
+                                  NULL, NULL, inst, app);
     if (!w->hwnd) { free(w); app->plat = NULL; return false; }
+    app->backdrop.software_presenter = w->composition != NULL;
     DragAcceptFiles(w->hwnd, TRUE);   /* files dropped from Explorer arrive as WM_DROPFILES */
     w->scale = cui__win32_window_scale(w->hwnd);
     RECT cr, outer;
@@ -953,6 +1053,7 @@ bool cui__plat_init(cui_app *app) {
     pi.window_button = cui__app_window_button;
     cui_set_platform(app->ui, &pi);
     app->backdrop.apply = cui__win32_set_backdrop;
+    app->set_custom_title_bar = cui__win32_set_custom_title_bar;
     return true;
 }
 
@@ -967,6 +1068,7 @@ void cui__plat_shutdown(cui_app *app) {
     cui__win32 *w = cui__w(app);
     if (!w) return;
     if (w->glrc) { wglMakeCurrent(NULL, NULL); wglDeleteContext(w->glrc); }
+    cui__win32_comp_destroy(w->composition);
     cui__win32_alpha_dib_release(w);
     free(w->scratch);
     w->scratch = NULL;
@@ -1246,6 +1348,15 @@ static bool cui__win32_present_layered(cui_app *app, const void *bgra, int width
 
 void cui__plat_present(cui_app *app, const void *bgra, int width, int height, int stride) {
     cui__win32 *w = cui__w(app);
+    if (w->composition) {
+        if (width != w->width || height != w->height || IsIconic(w->hwnd)) return;
+        UINT dpi = cui__win32_dpi(w->hwnd);
+        int radius = MulDiv(CUI__WIN32_CORNER_DIP, dpi ? (int)dpi : 96, 96) - cui__win32_visible_border(w->hwnd);
+        if (IsZoomed(w->hwnd)) radius = 0;
+        (void)cui__win32_comp_present(w->composition, bgra, width, height, stride,
+                                      CUI_MAX(0, CUI_MIN(radius, CUI__WIN32_MAX_CORNER)), app->title_bar);
+        return;
+    }
     if (cui__win32_is_layered_backdrop(app->backdrop.active)) {
         if (!cui__win32_present_layered(app, bgra, width, height, stride))
             (void)cui__win32_present_layered(app, bgra, width, height, stride);   /* one retry: the first frame can race the style change */

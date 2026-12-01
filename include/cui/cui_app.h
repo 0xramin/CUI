@@ -52,10 +52,10 @@ typedef enum cui_window_state {
  * material: a window, sidebar or popover material, a blur behind the window, or
  * a translucent background. A backend that cannot provide one leaves the window
  * opaque. The background is transparent where the material shows; the components
- * stay opaque. CUI_BACKDROP_TRANSLUCENT and CUI_BACKDROP_BLUR_ALWAYS need a
- * per-pixel layered window on Windows, with no system title bar, border or
- * shadow. They fill their bounds, with rounded corners when not maximized.
- * Set custom_title_bar and draw cui_title_bar for a title bar there.
+ * stay opaque. On Win32, the software composition path keeps the native frame.
+ * On the layered fallback, translucency and always-on blur have no system
+ * title bar, border or shadow. Set custom_title_bar and draw cui_title_bar
+ * for a title bar there.
  * Use a fixed-width type so bindings need not match a compiler's enum ABI. */
 typedef int32_t cui_window_backdrop;
 enum {
@@ -118,8 +118,10 @@ typedef struct cui_app_desc {
 CUI_API cui_app *cui_app_create(const cui_app_desc *desc);
 /* As cui_app_create, with a backdrop requested before the window is shown.
  * Pass NULL for default window options. An unsupported or unknown role does not
- * prevent creation; check cui_app_backdrop for the applied role. Opacity is for
- * the translucent background only: 0 is fully transparent, 255 is opaque. */
+ * prevent creation; check cui_app_backdrop for the applied role. On Win32 this
+ * opts an automatic or software window into composition where available, even
+ * with CUI_BACKDROP_NONE. Opacity is for the translucent background only:
+ * 0 is fully transparent, 255 is opaque. */
 CUI_API cui_app *cui_app_create_with_backdrop(const cui_app_desc *desc, cui_window_backdrop backdrop, uint8_t opacity);
 CUI_API void cui_app_destroy(cui_app *app);
 
@@ -140,6 +142,11 @@ CUI_API int cui_app_run_with_backdrop(const cui_app_desc *desc, cui_window_backd
 /* Ends the loop after the current frame: cui_app_frame returns false, cui_app_run returns. */
 CUI_API void cui_app_quit(cui_app *app);
 CUI_API void cui_app_set_title(cui_app *app, const char *title);
+/* Switches between the native caption (0) and a caption drawn with cui_title_bar
+ * (1) on the existing window. Call on the window thread. Returns 1 on success,
+ * 0 if unsupported or if the current window cannot draw the requested caption
+ * (for example, a layered Win32 window has no native caption). Win32 only. */
+CUI_API uint8_t cui_app_set_custom_title_bar(cui_app *app, uint8_t custom);
 /* Call the backdrop functions on the window thread. The setter returns 1 if the
  * requested role is in use or 0 if it fell back or there is no app. An unknown
  * value returns 0 without changing the backdrop. */
