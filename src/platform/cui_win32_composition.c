@@ -193,7 +193,10 @@ static bool cui__comp_host_create(cui__win32_comp *c) {
     bool ok = false;
     InitOnceExecuteOnce(&once, cui__comp_load_winrt, NULL, NULL);
     if (!cui__winrt.init || !cui__winrt.uninit || !cui__winrt.create_string || !cui__winrt.delete_string ||
-        !cui__winrt.activate || !cui__winrt.queue || FAILED(cui__winrt.init(0 /* RO_INIT_SINGLETHREADED */))) return false;
+        !cui__winrt.activate || !cui__winrt.queue) return false;
+    HRESULT hr = cui__winrt.init(0 /* RO_INIT_SINGLETHREADED */);
+    if (hr == RPC_E_CHANGED_MODE) hr = cui__winrt.init(1 /* RO_INIT_MULTITHREADED */);
+    if (FAILED(hr)) return false;
     if (cui__queue_users++ == 0) {
         /* If the thread already owns a queue this call can fail; activation
          * below is the capability check and uses that queue in that case. */

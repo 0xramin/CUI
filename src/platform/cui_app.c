@@ -219,24 +219,24 @@ void cui_app_set_title(cui_app *app, const char *title) {
     cui_request_redraw(app->ui);
 }
 
-uint8_t cui_app_custom_title_bar(cui_app *app) {
+bool cui_app_custom_title_bar(cui_app *app) {
     app = cui__app_or_current(app);
     return app && app->title_bar;
 }
 
-uint8_t cui_app_set_custom_title_bar(cui_app *app, uint8_t custom) {
+bool cui_app_set_custom_title_bar(cui_app *app, bool custom) {
     app = cui__app_or_current(app);
-    if (!app || !app->set_custom_title_bar || !app->set_custom_title_bar(app, custom != 0)) return 0;
+    if (!app || !app->set_custom_title_bar || !app->set_custom_title_bar(app, custom)) return false;
     app->force_present = true;
     cui_request_redraw(app->ui);
-    return 1;
+    return true;
 }
 
-uint8_t cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
+bool cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
     app = cui__app_or_current(app);
-    if (!app || !cui__app_known_backdrop(backdrop)) return 0;
-    if (backdrop == app->backdrop.active) return 1;
-    if (!app->backdrop.apply) return 0;   /* an opaque-only backend starts and stays at NONE */
+    if (!app || !cui__app_known_backdrop(backdrop)) return false;
+    if (backdrop == app->backdrop.active) return true;
+    if (!app->backdrop.apply) return false;   /* an opaque-only backend starts and stays at NONE */
     cui_window_backdrop applied = app->backdrop.apply(app, backdrop);
     app->backdrop.active = applied;
     uint8_t alpha = applied == CUI_BACKDROP_NONE ? 255 : applied == CUI_BACKDROP_TRANSLUCENT ? app->backdrop.opacity : 0;
@@ -257,6 +257,11 @@ void cui_app_set_opacity(cui_app *app, uint8_t opacity) {
     app->backdrop.opacity = opacity;
     if (app->backdrop.active == CUI_BACKDROP_TRANSLUCENT)
         cui__set_background_alpha(app->ui, opacity, true);
+}
+
+uint8_t cui_app_opacity(cui_app *app) {
+    app = cui__app_or_current(app);
+    return app ? app->backdrop.opacity : 0;
 }
 
 void cui_app_set_size(cui_app *app, int w, int h) { app = cui__app_or_current(app); if (app) cui__plat_set_size(app, w, h); }

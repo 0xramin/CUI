@@ -8,6 +8,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dwmapi.h>
+#include <objbase.h>
 #include <cui/cui_app.h>
 
 #include <stdio.h>
@@ -131,7 +132,7 @@ static void cui__check_opaque(cui_app *app, HWND hwnd) {
 }
 
 static void cui__check_material(cui_app *app, HWND hwnd, cui_window_backdrop role, int expected_type) {
-    uint8_t exact = cui_app_set_backdrop(app, role);
+    bool exact = cui_app_set_backdrop(app, role);
     cui__settle(app);
     printf("role %d: exact=%u, DWM type=%d\n", (int)role, (unsigned)exact, cui__backdrop_type(hwnd));
     if (!exact) {
@@ -151,7 +152,8 @@ static void cui__check_material(cui_app *app, HWND hwnd, cui_window_backdrop rol
 static void cui__check_translucent(cui_app *app, HWND hwnd) {
     RECT before = cui__client_in_screen(hwnd);
     cui_app_set_opacity(app, 191);   /* store it before switching to translucent */
-    uint8_t exact = cui_app_set_backdrop(app, CUI_BACKDROP_TRANSLUCENT);
+    expect(cui_app_opacity(app) == 191, "report the opacity stored before switching to translucent");
+    bool exact = cui_app_set_backdrop(app, CUI_BACKDROP_TRANSLUCENT);
     cui__settle(app);
     if (!exact) {
         expect(!cui_app_is_software(app), "software can apply translucency without a DWM material");
@@ -174,12 +176,13 @@ static void cui__check_translucent(cui_app *app, HWND hwnd) {
     expect(alpha == 191, "opacity 191 gives the background alpha 191");
 
     cui_app_set_opacity(app, 255);
+    expect(cui_app_opacity(app) == 255, "report the updated opacity");
     cui__settle(app);
     alpha = cui__frame_alpha(app);
     printf("background alpha at 255: %d\n", alpha);
     expect(alpha == 255, "opacity 255 leaves the background opaque");
 
-    expect(cui_app_set_backdrop(app, CUI_BACKDROP_NONE) == 1, "switching to opaque succeeds");
+    expect(cui_app_set_backdrop(app, CUI_BACKDROP_NONE), "switching to opaque succeeds");
     cui__settle(app);
     cui__check_opaque(app, hwnd);
     in = cui__client_in_screen(hwnd);
@@ -231,7 +234,7 @@ static void cui__check_caption_round_trip(cui_app *app, HWND hwnd, bool starts_c
     expect(cui_app_custom_title_bar(app) == starts_custom, "report the title bar selected at startup");
     cui_ctx *ui = cui_app_ui(app);
     cui_row(ui) {
-        expect(cui_app_set_custom_title_bar(app, !starts_custom) == 1, "switch the title bar inside an open UI scope");
+        expect(cui_app_set_custom_title_bar(app, !starts_custom), "switch the title bar inside an open UI scope");
         cui_label(ui, "the current UI scope can still be built");
     }
     expect(cui_app_custom_title_bar(app) == !starts_custom, "report the switched title bar");
@@ -243,7 +246,7 @@ static void cui__check_caption_round_trip(cui_app *app, HWND hwnd, bool starts_c
            cui_app_native_window(app) == hwnd && cui_app_backdrop(app) == role,
            "switching the title bar preserves outer bounds, HWND, and backdrop");
     if (cui__is_composed(hwnd)) cui__check_composed_frame(hwnd, !starts_custom);
-    expect(cui_app_set_custom_title_bar(app, starts_custom) == 1 && cui_app_custom_title_bar(app) == starts_custom,
+    expect(cui_app_set_custom_title_bar(app, starts_custom) && cui_app_custom_title_bar(app) == starts_custom,
            "restore and report the original title bar");
     cui__settle(app);
     RECT restored = cui__client_in_screen(hwnd);
@@ -335,14 +338,17 @@ static void cui__check_startup_blur(void) {
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    if (argc == 2 && strcmp(argv[1], "--startup-blur") == 0) {
+    if (argc == 2 && (strcmp(argv[1], "--startup-blur") == 0 || strcmp(argv[1], "--startup-blur-mta") == 0)) {
+        bool mta = strcmp(argv[1], "--startup-blur-mta") == 0;
+        if (mta) expect(SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED)), "initialize MTA on the window thread");
         cui__check_startup_blur();
+        if (mta) CoUninitialize();
         printf("%d failures\n", failures);
         return failures ? 1 : 0;
     }
-    expect(cui_app_set_backdrop(NULL, CUI_BACKDROP_NONE) == 0, "setting a role with no running app fails");
-    expect(cui_app_set_custom_title_bar(NULL, 1) == 0 && cui_app_custom_title_bar(NULL) == 0,
-           "there is no custom title bar without a running app");
+    expect(!cui_app_set_backdrop(NULL, CUI_BACKDROP_NONE), "setting a role with no running app fails");
+    expect(!cui_app_set_custom_title_bar(NULL, true) && !cui_app_custom_title_bar(NULL) && cui_app_opacity(NULL) == 0,
+           "there is no custom title bar or opacity without a running app");
     cui_app *app = cui_app_create_with_backdrop(&(cui_app_desc){
         .title = "CUI backdrop test", .width = 420, .height = 300, .hidden = true,
     }, CUI_BACKDROP_WINDOW, 0);
@@ -356,7 +362,7 @@ int main(int argc, char **argv) {
     cui__check_frame_theme(app, hwnd);
     cui_window_backdrop initial = cui_app_backdrop(app);
     expect(initial == CUI_BACKDROP_WINDOW || initial == CUI_BACKDROP_NONE, "startup reports the applied role or opaque fallback");
-    expect(cui_app_set_backdrop(NULL, INT32_MAX) == 0, "an unknown role is rejected through the current-app shorthand");
+    expect(!cui_app_set_backdrop(NULL, (cui_window_backdrop)INT32_MAX), "an unknown role is rejected through the current-app shorthand");
     expect(cui_app_backdrop(NULL) == initial, "an unknown role leaves the active role alone");
     if (initial == CUI_BACKDROP_WINDOW) {
         int type = cui__backdrop_type(hwnd);
@@ -366,7 +372,7 @@ int main(int argc, char **argv) {
         cui__check_opaque(app, hwnd);
     }
     int mica = cui__legacy_mica(hwnd);
-    expect(cui_app_set_backdrop(app, CUI_BACKDROP_NONE) == 1, "switching from the window material to opaque succeeds");
+    expect(cui_app_set_backdrop(app, CUI_BACKDROP_NONE), "switching from the window material to opaque succeeds");
     cui__settle(app);
     cui__check_opaque(app, hwnd);
     if (mica == 1) expect(cui__legacy_mica(hwnd) == 0, "leaving Mica clears the legacy attribute");

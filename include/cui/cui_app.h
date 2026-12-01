@@ -55,10 +55,8 @@ typedef enum cui_window_state {
  * stay opaque. On Win32, the software composition path keeps the native frame.
  * On the layered fallback, translucency and always-on blur have no system
  * title bar, border or shadow. Set custom_title_bar and draw cui_title_bar
- * for a title bar there.
- * Use a fixed-width type so bindings need not match a compiler's enum ABI. */
-typedef int32_t cui_window_backdrop;
-enum {
+ * for a title bar there. */
+typedef enum cui_window_backdrop {
     CUI_BACKDROP_NONE = 0,         /* an opaque window, the default */
     CUI_BACKDROP_TRANSLUCENT = 1,  /* the desktop shows through the background; opacity controls it */
     CUI_BACKDROP_BLUR = 2,         /* a blur behind the window, following window focus */
@@ -66,7 +64,7 @@ enum {
     CUI_BACKDROP_WINDOW = 4,      /* the window material: Mica, or window vibrancy */
     CUI_BACKDROP_SIDEBAR = 5,     /* the sidebar or tabbed variant: Mica Alt, or sidebar vibrancy */
     CUI_BACKDROP_POPOVER = 6      /* the transient variant: desktop Acrylic, or popover vibrancy */
-};
+} cui_window_backdrop;
 
 /* Where the window is when it is neither maximized nor minimized, and whether it is maximized:
  * what an app saves when it closes (cui_app_placement) and hands back as cui_app_desc.placement
@@ -142,24 +140,26 @@ CUI_API int cui_app_run_with_backdrop(const cui_app_desc *desc, cui_window_backd
 /* Ends the loop after the current frame: cui_app_frame returns false, cui_app_run returns. */
 CUI_API void cui_app_quit(cui_app *app);
 CUI_API void cui_app_set_title(cui_app *app, const char *title);
-/* Switches between the native caption (0) and a caption drawn with cui_title_bar
- * (1) on the existing window. Call on the window thread. If the client size
- * changes during a frame, that frame is not presented. Returns 1 on success,
- * 0 if unsupported or if the current window cannot draw the requested caption
- * (for example, a layered Win32 window has no native caption). Win32 only. */
-CUI_API uint8_t cui_app_set_custom_title_bar(cui_app *app, uint8_t custom);
-/* Returns 1 if the app draws its own title bar, or 0 otherwise. */
-CUI_API uint8_t cui_app_custom_title_bar(cui_app *app);
-/* Call the backdrop functions on the window thread. The setter returns 1 if the
- * requested role is in use or 0 if it fell back or there is no app. An unknown
- * value returns 0 without changing the backdrop. */
-CUI_API uint8_t cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop);
+/* Switches between the native caption (false) and a caption drawn with
+ * cui_title_bar (true) on the existing window. Call on the window thread. If
+ * the client size changes during a frame, that frame is not presented. Returns
+ * true on success, false if unsupported or if the current window cannot draw
+ * the requested caption (for example, a layered Win32 window has no native
+ * caption). Win32 only. */
+CUI_API bool cui_app_set_custom_title_bar(cui_app *app, bool custom);
+/* True if the app draws its own title bar. */
+CUI_API bool cui_app_custom_title_bar(cui_app *app);
+/* Call the backdrop functions on the window thread. The setter returns true if
+ * the requested role is in use or false if it fell back or there is no app. An
+ * unknown value returns false without changing the backdrop. */
+CUI_API bool cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop);
 /* The role in use, after any platform fallback; CUI_BACKDROP_NONE without an app. */
 CUI_API cui_window_backdrop cui_app_backdrop(cui_app *app);
 /* Sets the opacity of the translucent background (not the controls), including
  * for the next switch to CUI_BACKDROP_TRANSLUCENT: 0 is transparent, 255 opaque.
  * cui_app_create and cui_app_run default it to 0. */
 CUI_API void cui_app_set_opacity(cui_app *app, uint8_t opacity);
+CUI_API uint8_t cui_app_opacity(cui_app *app);
 /* The window's size in logical points (the same units as cui_app_desc.width). */
 CUI_API void cui_app_set_size(cui_app *app, int width, int height);
 CUI_API cui_vec2 cui_app_size(cui_app *app);

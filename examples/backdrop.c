@@ -61,7 +61,7 @@ int main(void) {
     float opacity = 191;
     while (cui_app_frame(app)) {
         cui_ctx *ui = cui_app_ui(app);
-        bool custom = cui_app_custom_title_bar(app) != 0;
+        bool custom = cui_app_custom_title_bar(app);
         if (custom) cui_title_bar(ui, "title", .title = "CUI backdrop") {}
         bool dark = cui_get_theme_mode(ui) == CUI_THEME_DARK;
         bool toggle_theme = cui_key_pressed(ui, CUI_KEY_D);
