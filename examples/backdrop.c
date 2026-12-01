@@ -55,18 +55,18 @@ int main(void) {
         .custom_title_bar = title_bar && !strcmp(title_bar, "1"),
     }, requested, 191);
     if (!app) return 1;
-    cui_window_backdrop current = cui_app_backdrop(app);   /* the role in use after fallback */
     bool win32 = !strcmp(cui_app_backend(app), "win32");
     bool caption_unavailable = false;
     float opacity = 191;
     while (cui_app_frame(app)) {
         cui_ctx *ui = cui_app_ui(app);
+        cui_window_backdrop current = cui_app_backdrop(app);   /* can change after the first visible present */
         bool custom = cui_app_custom_title_bar(app);
         if (custom) cui_title_bar(ui, "title", .title = "CUI backdrop") {}
         bool dark = cui_get_theme_mode(ui) == CUI_THEME_DARK;
         bool toggle_theme = cui_key_pressed(ui, CUI_KEY_D);
         bool toggle_caption = win32 && cui_key_pressed(ui, CUI_KEY_T);
-        cui_window_backdrop next = -1;   /* no selection this frame */
+        int next = -1;   /* no selection this frame */
         if (cui_key_pressed(ui, CUI_KEY_1)) next = CUI_BACKDROP_WINDOW;
         if (cui_key_pressed(ui, CUI_KEY_2)) next = CUI_BACKDROP_SIDEBAR;
         if (cui_key_pressed(ui, CUI_KEY_3)) next = CUI_BACKDROP_POPOVER;
@@ -105,7 +105,7 @@ int main(void) {
             cui_textf(ui, "Current: %s (press 1-7)", cui__backdrop_name(current));
             if (caption_unavailable) cui_secondary(ui, "The native title bar is unavailable in this mode.");
             if (requested != current)
-                cui_textf(ui, "%s is not available for this window.", cui__backdrop_name(requested));
+                cui_textf(ui, "Requested: %s (not active)", cui__backdrop_name(requested));
             if (current == CUI_BACKDROP_TRANSLUCENT) {
                 cui_slider(ui, "Opacity", &opacity, 0, 255, .format = "%.0f");
                 cui_app_set_opacity(app, (uint8_t)opacity);
@@ -118,9 +118,8 @@ int main(void) {
             cui_set_theme(ui, dark ? CUI_THEME_LIGHT : CUI_THEME_DARK);
         }
         if (next >= 0) {
-            requested = next;
+            requested = (cui_window_backdrop)next;
             (void)cui_app_set_backdrop(app, requested);
-            current = cui_app_backdrop(app);
             caption_unavailable = false;
         }
         if (toggle_caption) {

@@ -88,6 +88,9 @@ if(CUI_WITH_APP)
         add_test(NAME cui_test_backdrop_win32 COMMAND cui_test_backdrop_win32)
         add_test(NAME cui_test_backdrop_win32_startup COMMAND cui_test_backdrop_win32 --startup-blur)
         add_test(NAME cui_test_backdrop_win32_startup_mta COMMAND cui_test_backdrop_win32 --startup-blur-mta)
+        add_test(NAME cui_test_backdrop_win32_screenshot_budget COMMAND cui_test_backdrop_win32 --screenshot-budget)
+        set_tests_properties(cui_test_backdrop_win32_screenshot_budget PROPERTIES
+            TIMEOUT 30 ENVIRONMENT "CUI_RENDERER=software;CUI_SCREENSHOT=NUL;CUI_SCREENSHOT_FRAMES=1")
         set_tests_properties(cui_test_backdrop_win32 cui_test_backdrop_win32_startup cui_test_backdrop_win32_startup_mta PROPERTIES
             TIMEOUT 30 ENVIRONMENT "CUI_RENDERER=software")
 

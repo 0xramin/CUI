@@ -27,6 +27,7 @@ static const GUID cui__desktop_interop = {0x29e691fa,0x4567,0x4dca,{0xb3,0x19,0x
 static const GUID cui__composition_target = {0xa1bea8ba,0xd726,0x4663,{0x81,0x29,0x6b,0x5e,0x79,0x27,0xff,0xa6}};
 static const GUID cui__composition_visual = {0x117e202d,0xa859,0x4c89,{0x87,0x3b,0xc2,0xaa,0x56,0x67,0x88,0xe3}};
 static const GUID cui__composition_brush = {0xab0d7608,0x30c0,0x40e9,{0xb5,0x68,0xb6,0x0a,0x6b,0xd1,0xfb,0x46}};
+static const GUID cui__async_info = {0x00000036,0,0,{0xc0,0,0,0,0,0,0,0x46}};
 
 typedef void (STDMETHODCALLTYPE *cui__slot)(void);
 typedef struct { float x, y; } cui__float2;
@@ -60,6 +61,7 @@ typedef struct { const struct cui__target_vtbl *v; } cui__target_abi;
 typedef struct { const struct cui__visual_vtbl *v; } cui__visual_abi;
 typedef struct { const struct cui__sprite_vtbl *v; } cui__sprite_abi;
 typedef struct { const struct cui__queue_vtbl *v; } cui__queue_abi;
+typedef struct { const struct cui__async_info_vtbl *v; } cui__async_info_abi;
 struct cui__compositor_vtbl {
     cui__slot before_create_sprite_visual[22];
     HRESULT (STDMETHODCALLTYPE *sprite)(cui__compositor_abi *, cui__sprite_abi **);
@@ -87,6 +89,11 @@ struct cui__sprite_vtbl {
 struct cui__queue_vtbl {
     cui__slot inspectable[6], get_queue;
     HRESULT (STDMETHODCALLTYPE *shutdown)(cui__queue_abi *, IUnknown **);
+};
+/* asyncinfo.h: IAsyncInfo, queried from the shutdown IAsyncAction. */
+struct cui__async_info_vtbl {
+    cui__slot inspectable[6], get_id;
+    HRESULT (STDMETHODCALLTYPE *status)(cui__async_info_abi *, int *);
 };
 
 #define CUI__RELEASE(p) do { if (p) { ((IUnknown *)(p))->lpVtbl->Release((IUnknown *)(p)); (p) = NULL; } } while (0)
@@ -121,6 +128,7 @@ static struct {
  * creates across its windows and never shut down a queue owned by the host. */
 static CUI__THREAD_LOCAL cui__queue_abi *cui__owned_queue;
 static CUI__THREAD_LOCAL unsigned cui__queue_users;
+static CUI__THREAD_LOCAL bool cui__queue_draining;
 
 struct cui__win32_comp {
     HWND hwnd;
@@ -167,19 +175,38 @@ static BOOL CALLBACK cui__comp_load_winrt(PINIT_ONCE once, PVOID param, PVOID *c
     return TRUE;
 }
 
+static void cui__comp_drain_queue(void) {
+    IUnknown *operation = NULL;
+    cui__async_info_abi *info = NULL;
+    bool quit = false;
+    int quit_code = 0, status;
+    cui__queue_draining = true;
+    /* A current-thread queue needs its message pump until shutdown finishes. */
+    if (SUCCEEDED(cui__owned_queue->v->shutdown(cui__owned_queue, &operation)) && operation &&
+        SUCCEEDED(CUI__QUERY(operation, cui__async_info, &info))) {
+        while (SUCCEEDED(info->v->status(info, &status)) && status == 0 /* Started */) {
+            MSG msg;
+            if (!PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
+                MsgWaitForMultipleObjectsEx(0, NULL, 10, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            else if (msg.message == WM_QUIT) { quit = true; quit_code = (int)msg.wParam; }
+            else { TranslateMessage(&msg); DispatchMessageW(&msg); }
+        }
+    }
+    CUI__RELEASE(info);
+    CUI__RELEASE(operation);
+    CUI__RELEASE(cui__owned_queue);
+    cui__queue_draining = false;
+    if (quit) PostQuitMessage(quit_code);
+}
+
 static void cui__comp_host_release(cui__win32_comp *c) {
-    if (c->host_target) c->host_target->v->root(c->host_target, NULL);
+    (void)cui__win32_comp_blur(c, false);
     CUI__RELEASE(c->host_visual);
     CUI__RELEASE(c->host_target);
     CUI__RELEASE(c->host_compositor);
     if (!c->host_thread) return;
     c->host_thread = false;
-    if (--cui__queue_users == 0 && cui__owned_queue) {
-        IUnknown *operation = NULL;
-        cui__owned_queue->v->shutdown(cui__owned_queue, &operation);
-        CUI__RELEASE(operation);
-        CUI__RELEASE(cui__owned_queue);
-    }
+    if (--cui__queue_users == 0 && cui__owned_queue) cui__comp_drain_queue();
     cui__winrt.uninit();
 }
 
@@ -194,16 +221,18 @@ static bool cui__comp_host_create(cui__win32_comp *c) {
     InitOnceExecuteOnce(&once, cui__comp_load_winrt, NULL, NULL);
     if (!cui__winrt.init || !cui__winrt.uninit || !cui__winrt.create_string || !cui__winrt.delete_string ||
         !cui__winrt.activate || !cui__winrt.queue) return false;
-    HRESULT hr = cui__winrt.init(0 /* RO_INIT_SINGLETHREADED */);
-    if (hr == RPC_E_CHANGED_MODE) hr = cui__winrt.init(1 /* RO_INIT_MULTITHREADED */);
-    if (FAILED(hr)) return false;
-    if (cui__queue_users++ == 0) {
-        /* If the thread already owns a queue this call can fail; activation
-         * below is the capability check and uses that queue in that case. */
-        cui__queue_options opt = { sizeof opt, 2 /* current thread */, 0 /* existing apartment */ };
-        cui__winrt.queue(opt, &cui__owned_queue);
+    if (cui__queue_draining) return false;
+    if (!c->host_thread) {
+        HRESULT hr = cui__winrt.init(0 /* RO_INIT_SINGLETHREADED */);
+        if (hr == RPC_E_CHANGED_MODE) hr = cui__winrt.init(1 /* RO_INIT_MULTITHREADED */);
+        if (FAILED(hr)) return false;
+        if (cui__queue_users++ == 0) {
+            /* A host-owned queue can make creation fail; use it in that case. */
+            cui__queue_options opt = { sizeof opt, 2 /* current thread */, 0 /* existing apartment */ };
+            cui__winrt.queue(opt, &cui__owned_queue);
+        }
+        c->host_thread = true;
     }
-    c->host_thread = true;
     if (FAILED(cui__winrt.create_string(name, (UINT32)(sizeof name / sizeof *name - 1), &class_name)) ||
         FAILED(cui__winrt.activate(class_name, &instance)) ||
         FAILED(CUI__QUERY(instance, cui__compositor, &c->host_compositor)) ||
@@ -221,7 +250,12 @@ done:
     CUI__RELEASE(backdrop);
     CUI__RELEASE(compositor3);
     CUI__RELEASE(instance);
-    if (!ok) cui__comp_host_release(c);
+    /* Keep the queue reference until teardown; don't pump messages from a
+     * setter, which can run inside the app's frame callback. */
+    if (!ok) {
+        CUI__RELEASE(c->host_visual);
+        CUI__RELEASE(c->host_compositor);
+    }
     return ok;
 }
 
@@ -233,11 +267,13 @@ static bool cui__comp_host_size(cui__win32_comp *c) {
     return true;
 }
 
-bool cui__win32_comp_attach_blur(cui__win32_comp *c) {
-    if (!c->host_enabled || c->host_attached || !c->presented || !IsWindowVisible(c->hwnd)) return true;
+bool cui__win32_comp_update_blur(cui__win32_comp *c) {
+    if (!c->host_enabled) return true;
+    if (c->host_attached) return cui__comp_host_size(c);
+    if (!c->presented || !IsWindowVisible(c->hwnd)) return true;
+    BOOL allow = TRUE;
+    if (FAILED(DwmSetWindowAttribute(c->hwnd, 17 /* DWMWA_USE_HOSTBACKDROPBRUSH */, &allow, sizeof allow))) return false;
     if (!c->host_target) {
-        BOOL allow = TRUE;
-        if (FAILED(DwmSetWindowAttribute(c->hwnd, 17 /* DWMWA_USE_HOSTBACKDROPBRUSH */, &allow, sizeof allow))) return false;
         /* Create the background target only after the HWND is visible and its
          * foreground swapchain has presented. It sits below that swapchain. */
         cui__desktop_abi *interop = NULL;
@@ -254,15 +290,20 @@ bool cui__win32_comp_attach_blur(cui__win32_comp *c) {
     return true;
 }
 
+bool cui__win32_comp_blur_attached(const cui__win32_comp *c) { return c->host_attached; }
+
 bool cui__win32_comp_blur(cui__win32_comp *c, bool enabled) {
     if (enabled == c->host_enabled) return true;
     if (enabled) {
         if (!c->host_visual && !cui__comp_host_create(c)) return false;
         c->host_enabled = true;
-        if (cui__win32_comp_attach_blur(c)) return true;
-    } else if (c->host_attached && FAILED(c->host_target->v->root(c->host_target, NULL))) {
-        return false;
+        if (cui__win32_comp_update_blur(c)) return true;
     }
+    /* Even when the host visual cannot be updated, keep the foreground
+     * swapchain alive. Drop the host target if it won't detach cleanly. */
+    if (c->host_target && FAILED(c->host_target->v->root(c->host_target, NULL))) CUI__RELEASE(c->host_target);
+    BOOL allow = FALSE;
+    DwmSetWindowAttribute(c->hwnd, 17 /* DWMWA_USE_HOSTBACKDROPBRUSH */, &allow, sizeof allow);
     c->host_enabled = c->host_attached = false;
     return !enabled;
 }
@@ -393,7 +434,6 @@ static HRESULT cui__comp_present(cui__win32_comp *c, const void *pixels, int wid
         c->width = width;
         c->height = height;
     }
-    if (c->host_attached && !cui__comp_host_size(c)) return E_FAIL;
     ID3D11Texture2D *back = NULL;
     hr = IDXGISwapChain1_GetBuffer(c->chain, 0, &cui__d3d11_tex2d, (void **)&back);
     if (FAILED(hr)) return hr;

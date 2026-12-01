@@ -66,6 +66,7 @@ enum { CUI__WIN32_CORNER_DIP = 8, CUI__WIN32_MAX_CORNER = 64 };
 typedef struct {
     HWND hwnd;
     cui__win32_comp *composition;
+    bool composition_retry;   /* one automatic retry per run of failed presents */
     HDC hdc;
     HGLRC glrc;
     int width, height;     /* client pixels */
@@ -227,9 +228,16 @@ static cui_window_backdrop cui__win32_set_backdrop(cui_app *app, cui_window_back
         else if (backdrop == CUI_BACKDROP_SIDEBAR) type = CUI__DWMSBT_TABBEDWINDOW;
         else if (backdrop == CUI_BACKDROP_POPOVER || backdrop == CUI_BACKDROP_BLUR) type = CUI__DWMSBT_TRANSIENTWINDOW;
         bool always = backdrop == CUI_BACKDROP_BLUR_ALWAYS;
-        if (!always && !cui__win32_comp_blur(w->composition, false)) return app->backdrop.active;
-        if (SUCCEEDED(DwmSetWindowAttribute(w->hwnd, CUI__DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof type)) &&
-            (!always || cui__win32_comp_blur(w->composition, true))) return backdrop;
+        if (!always) (void)cui__win32_comp_blur(w->composition, false);
+        if (SUCCEEDED(DwmSetWindowAttribute(w->hwnd, CUI__DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof type))) {
+            if (!always) return backdrop;
+            if (cui__win32_comp_blur(w->composition, true)) {
+                if (cui__win32_comp_blur_attached(w->composition)) return backdrop;
+                app->backdrop.pending = backdrop;
+                return CUI_BACKDROP_NONE;
+            }
+        }
+        if (always) (void)cui__win32_comp_blur(w->composition, false);
         type = CUI__DWMSBT_NONE;
         DwmSetWindowAttribute(w->hwnd, CUI__DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof type);
         return CUI_BACKDROP_NONE;
@@ -519,9 +527,12 @@ static bool cui__win32_set_backdrop_frame(cui_app *app, bool layered, bool mater
     LONG_PTR wanted_ex = layered ? ex | WS_EX_LAYERED : ex & ~(LONG_PTR)WS_EX_LAYERED;
     if (wanted_style == style && wanted_ex == ex) return true;
 
-    /* DWM recomposes a frame change from stale client pixels: present the last
-     * frame before it does, so the transition shows what the app last drew. */
-    cui__app_render(app);
+    /* DWM recomposes from the old client image. Replay a completed software
+     * picture if it still fits; GL already has a front image. Neither path
+     * should end or redraw the caller's open UI frame. */
+    int width = w->width, height = w->height;
+    if (!app->discard_frame && app->sw_pixels && width == app->sw_w && height == app->sw_h)
+        cui__plat_present(app, app->sw_pixels, width, height, width * 4);
     RECT before = cui__win32_frame(app, hwnd), outer;
     if (!GetWindowRect(hwnd, &outer)) return false;
     WINDOWPLACEMENT saved = { .length = sizeof saved };
@@ -558,6 +569,7 @@ static bool cui__win32_set_backdrop_frame(cui_app *app, bool layered, bool mater
     }
     if (!SetWindowPos(hwnd, NULL, target.left, target.top, target.right - target.left, target.bottom - target.top, flags))
         goto rollback;
+    if (width != w->width || height != w->height) app->discard_frame = true;
     return true;
 
 rollback:
@@ -566,6 +578,7 @@ rollback:
     if (wanted_ex != ex) (void)cui__win32_set_style(hwnd, GWL_EXSTYLE, ex);
     if (placement_changed) (void)SetWindowPlacement(hwnd, &saved);
     (void)SetWindowPos(hwnd, NULL, outer.left, outer.top, outer.right - outer.left, outer.bottom - outer.top, flags);
+    if (width != w->width || height != w->height) app->discard_frame = true;
     return false;
 }
 
@@ -589,13 +602,14 @@ static bool cui__win32_set_custom_title_bar(cui_app *app, bool custom) {
     if (SetWindowPos(hwnd, NULL, 0, 0, 0, 0, flags)) {
         /* The caller may still be inside a UI scope. Let it finish, but don't
          * present the frame from the old viewport (also on GDI and OpenGL). */
-        if (app->in_frame && (width != w->width || height != w->height)) app->discard_frame = true;
+        if (width != w->width || height != w->height) app->discard_frame = true;
         return true;
     }
 
     app->title_bar = !custom;
     if (wanted != style) (void)cui__win32_set_style(hwnd, GWL_STYLE, style);
     (void)SetWindowPos(hwnd, NULL, 0, 0, 0, 0, flags);
+    if (width != w->width || height != w->height) app->discard_frame = true;
     return false;
 }
 
@@ -783,7 +797,7 @@ static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             w->height = HIWORD(lp);
             if (wp == SIZE_MINIMIZED && app->title_bar) cui_input_mouse_leave(ui);   /* minimized under the pointer, from the app's minimize button */
             cui_request_redraw(ui);
-            if (w->in_size_move && w->width > 0 && w->height > 0) cui__app_live_frame(app);
+            if (!app->in_frame && w->in_size_move && w->width > 0 && w->height > 0) cui__app_live_frame(app);
         }
         return 0;
     case WM_ENTERSIZEMOVE: if (w) w->in_size_move = true; return 0;
@@ -798,7 +812,7 @@ static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         BeginPaint(hwnd, &ps);
         EndPaint(hwnd, &ps);
         if (w && w->composition) app->force_present = true;   /* also after showing an already drawn hidden window */
-        if (w && w->in_size_move) cui__app_live_frame(app);
+        if (!app->in_frame && w && w->in_size_move) cui__app_live_frame(app);
         cui_request_redraw(ui);
         return 0;
     }
@@ -1074,6 +1088,7 @@ void cui__plat_show(cui_app *app) {
 void cui__plat_shutdown(cui_app *app) {
     cui__win32 *w = cui__w(app);
     if (!w) return;
+    SetWindowLongPtrW(w->hwnd, GWLP_USERDATA, 0);   /* teardown can pump dispatcher messages */
     if (w->glrc) { wglMakeCurrent(NULL, NULL); wglDeleteContext(w->glrc); }
     cui__win32_comp_destroy(w->composition);
     cui__win32_alpha_dib_release(w);
@@ -1081,7 +1096,6 @@ void cui__plat_shutdown(cui_app *app) {
     w->scratch = NULL;
     if (w->hdc) ReleaseDC(w->hwnd, w->hdc);
     if (w->timer) CloseHandle(w->timer);
-    SetWindowLongPtrW(w->hwnd, GWLP_USERDATA, 0);   /* no more messages to the app */
     DestroyWindow(w->hwnd);
     free(w);
     app->plat = NULL;
@@ -1361,10 +1375,19 @@ void cui__plat_present(cui_app *app, const void *bgra, int width, int height, in
         int radius = MulDiv(CUI__WIN32_CORNER_DIP, dpi ? (int)dpi : 96, 96) - cui__win32_visible_border(w->hwnd);
         if (IsZoomed(w->hwnd)) radius = 0;
         if (!cui__win32_comp_present(w->composition, bgra, width, height, stride,
-                                     CUI_MAX(0, CUI_MIN(radius, CUI__WIN32_MAX_CORNER)), app->title_bar))
-            app->force_present = true;   /* retry on the next redraw, without spinning on persistent failure */
-        else if (!cui__win32_comp_attach_blur(w->composition))
+                                     CUI_MAX(0, CUI_MIN(radius, CUI__WIN32_MAX_CORNER)), app->title_bar)) {
+            app->force_present = true;
+            if (!w->composition_retry) cui_request_redraw(app->ui);
+            w->composition_retry = true;
+            return;
+        }
+        w->composition_retry = false;
+        if (!cui__win32_comp_update_blur(w->composition)) {
             (void)cui_app_set_backdrop(app, CUI_BACKDROP_NONE);
+        } else if (app->backdrop.pending == CUI_BACKDROP_BLUR_ALWAYS && cui__win32_comp_blur_attached(w->composition)) {
+            app->backdrop.pending = CUI_BACKDROP_NONE;
+            cui__app_set_applied_backdrop(app, CUI_BACKDROP_BLUR_ALWAYS);
+        }
         return;
     }
     if (cui__win32_is_layered_backdrop(app->backdrop.active)) {

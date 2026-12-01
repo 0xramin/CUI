@@ -232,17 +232,22 @@ bool cui_app_set_custom_title_bar(cui_app *app, bool custom) {
     return true;
 }
 
+void cui__app_set_applied_backdrop(cui_app *app, cui_window_backdrop role) {
+    app->backdrop.active = role;
+    uint8_t alpha = role == CUI_BACKDROP_NONE ? 255 : role == CUI_BACKDROP_TRANSLUCENT ? app->backdrop.opacity : 0;
+    cui__set_background_alpha(app->ui, alpha, role != CUI_BACKDROP_NONE);
+    app->force_present = true;   /* even a failed switch can change native presentation state */
+    cui_request_redraw(app->ui);
+}
+
 bool cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
     app = cui__app_or_current(app);
     if (!app || !cui__app_known_backdrop(backdrop)) return false;
-    if (backdrop == app->backdrop.active) return true;
+    if (backdrop == app->backdrop.active && app->backdrop.pending == CUI_BACKDROP_NONE) return true;
     if (!app->backdrop.apply) return false;   /* an opaque-only backend starts and stays at NONE */
+    app->backdrop.pending = CUI_BACKDROP_NONE;
     cui_window_backdrop applied = app->backdrop.apply(app, backdrop);
-    app->backdrop.active = applied;
-    uint8_t alpha = applied == CUI_BACKDROP_NONE ? 255 : applied == CUI_BACKDROP_TRANSLUCENT ? app->backdrop.opacity : 0;
-    cui__set_background_alpha(app->ui, alpha, applied != CUI_BACKDROP_NONE);
-    app->force_present = true;   /* even a failed switch can change native presentation state */
-    cui_request_redraw(app->ui);
+    cui__app_set_applied_backdrop(app, applied);
     return applied == backdrop;
 }
 
@@ -356,7 +361,7 @@ static void cui__app_begin(cui_app *app) {
 bool cui_app_frame(cui_app *app) {
     if (app->in_frame) {
         cui__app_render(app);
-        if (app->screenshot_path && ++app->frames >= app->screenshot_frames) {
+        if (!app->discard_frame && app->screenshot_path && ++app->frames >= app->screenshot_frames) {
             const cui_draw_data *dd = cui_get_draw_data(app->ui);
             int w = dd->width_px, h = dd->height_px;
             unsigned char *px = malloc((size_t)w * (size_t)h * 4);
@@ -451,6 +456,7 @@ int cui_app_run_with_backdrop(const cui_app_desc *desc, cui_window_backdrop back
 
 /** Renders a complete screenshot of the current UI. */
 bool cui_app_screenshot(cui_app *app, void *rgba, int width, int height) {
+    if (app->discard_frame) return false;
     const cui_draw_data *dd = cui_get_draw_data(app->ui);
     if (width < dd->width_px || height < dd->height_px || !rgba) return false;
 #if CUI__APP_GPU

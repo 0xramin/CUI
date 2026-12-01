@@ -149,9 +149,12 @@ CUI_API void cui_app_set_title(cui_app *app, const char *title);
 CUI_API bool cui_app_set_custom_title_bar(cui_app *app, bool custom);
 /* True if the app draws its own title bar. */
 CUI_API bool cui_app_custom_title_bar(cui_app *app);
-/* Call the backdrop functions on the window thread. The setter returns true if
- * the requested role is in use or false if it fell back or there is no app. An
- * unknown value returns false without changing the backdrop. */
+/* Call the backdrop functions on the window thread. Returns true if the
+ * requested role is already in use or is applied immediately. On Win32 with
+ * DirectComposition, always-on blur requested before a visible present may
+ * return false while pending. Check cui_app_backdrop after presenting; a new
+ * valid request replaces a pending one. An unknown value returns false without
+ * changing the backdrop. */
 CUI_API bool cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop);
 /* The role in use, after any platform fallback; CUI_BACKDROP_NONE without an app. */
 CUI_API cui_window_backdrop cui_app_backdrop(cui_app *app);
@@ -159,6 +162,7 @@ CUI_API cui_window_backdrop cui_app_backdrop(cui_app *app);
  * for the next switch to CUI_BACKDROP_TRANSLUCENT: 0 is transparent, 255 opaque.
  * cui_app_create and cui_app_run default it to 0. */
 CUI_API void cui_app_set_opacity(cui_app *app, uint8_t opacity);
+/* The stored translucent opacity, or 0 without an app or on the browser shim. */
 CUI_API uint8_t cui_app_opacity(cui_app *app);
 /* The window's size in logical points (the same units as cui_app_desc.width). */
 CUI_API void cui_app_set_size(cui_app *app, int width, int height);
@@ -218,7 +222,8 @@ CUI_API bool cui_app_file_dialog(cui_app *app, const cui_file_dialog_opts *opts,
 CUI_API bool cui_app_open_url(const char *url);
 
 /* Renders the entire current UI into an RGBA buffer (any backend).
- * The buffer can be empty or reused. Returns false when it is too small. */
+ * The buffer can be empty or reused. Returns false when it is too small or
+ * when a window frame change invalidated the current UI viewport. */
 CUI_API bool cui_app_screenshot(cui_app *app, void *rgba, int width, int height);
 
 #ifdef __cplusplus

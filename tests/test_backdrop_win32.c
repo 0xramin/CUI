@@ -131,6 +131,18 @@ static void cui__check_opaque(cui_app *app, HWND hwnd) {
     expect(cui__frame_alpha(app) == 255, "opaque mode clears to alpha 255");
 }
 
+/* If Acrylic and then its frame rollback both fail, the layered window
+ * can still present per-pixel alpha instead of going blank. */
+static void cui__check_always_fallback(cui_app *app, HWND hwnd) {
+    if (cui_app_backdrop(app) != CUI_BACKDROP_TRANSLUCENT) {
+        cui__check_opaque(app, hwnd);
+        return;
+    }
+    expect(cui__is_layered(hwnd), "always-on blur recovery keeps per-pixel layered presentation");
+    expect(cui__frame_alpha(app) == cui_app_opacity(app), "layered recovery uses the stored translucent opacity");
+    cui__check_layered_frame(hwnd);
+}
+
 static void cui__check_material(cui_app *app, HWND hwnd, cui_window_backdrop role, int expected_type) {
     bool exact = cui_app_set_backdrop(app, role);
     cui__settle(app);
@@ -153,7 +165,17 @@ static void cui__check_translucent(cui_app *app, HWND hwnd) {
     RECT before = cui__client_in_screen(hwnd);
     cui_app_set_opacity(app, 191);   /* store it before switching to translucent */
     expect(cui_app_opacity(app) == 191, "report the opacity stored before switching to translucent");
-    bool exact = cui_app_set_backdrop(app, CUI_BACKDROP_TRANSLUCENT);
+    cui_ctx *ui = cui_app_ui(app);
+    expect(cui__step(app), "begin a UI frame before changing the backdrop");
+    bool exact = false;
+    cui_id after_switch = 0;
+    cui_column(ui) {
+        exact = cui_app_set_backdrop(app, CUI_BACKDROP_TRANSLUCENT);
+        after_switch = cui_make_id(ui, "after switch");
+        cui_button(ui, "after switch");
+    }
+    expect(cui__step(app), "finish the frame containing the backdrop change");
+    expect(cui_get_rect(ui, after_switch).w > 0, "widgets built after a backdrop switch are laid out in the same frame");
     cui__settle(app);
     if (!exact) {
         expect(!cui_app_is_software(app), "software can apply translucency without a DWM material");
@@ -235,6 +257,10 @@ static void cui__check_caption_round_trip(cui_app *app, HWND hwnd, bool starts_c
     cui_ctx *ui = cui_app_ui(app);
     cui_row(ui) {
         expect(cui_app_set_custom_title_bar(app, !starts_custom), "switch the title bar inside an open UI scope");
+        int w = client.right - client.left, h = client.bottom - client.top;
+        uint8_t *pixels = malloc((size_t)w * (size_t)h * 4);
+        expect(pixels && !cui_app_screenshot(app, pixels, w, h), "reject a screenshot of the invalidated viewport");
+        free(pixels);
         cui_label(ui, "the current UI scope can still be built");
     }
     expect(cui_app_custom_title_bar(app) == !starts_custom, "report the switched title bar");
@@ -315,34 +341,60 @@ static void cui__check_custom_backdrops(void) {
     cui_app_destroy(app);
 }
 
-static void cui__check_startup_blur(void) {
+static bool cui__check_startup_blur(void) {
     cui_app *app = cui_app_create_with_backdrop(&(cui_app_desc){
         .title = "CUI startup blur test", .width = 420, .height = 300,
     }, CUI_BACKDROP_BLUR_ALWAYS, 0);
     expect(app != NULL, "create a visible window with always-on blur at startup");
-    if (!app) return;
+    if (!app) return false;
     HWND hwnd = cui_app_native_window(app);
+    bool composed = cui__is_composed(hwnd);
     cui_window_backdrop startup = cui_app_backdrop(app);
+    if (composed) expect(startup == CUI_BACKDROP_NONE, "staged startup blur is not reported as applied");
     cui__settle(app);
     expect(IsWindowVisible(hwnd) && cui_app_native_window(app) == hwnd, "present on the original visible window");
-    if (startup == CUI_BACKDROP_BLUR_ALWAYS) {
-        expect(cui_app_backdrop(app) == startup, "startup blur stays active through visible presentation without toggling");
-        expect(cui__frame_alpha(app) == 0, "the first shown blur window renders with a clear background");
-        if (cui__is_composed(hwnd)) cui__check_composed_frame(hwnd, false);
+    bool active = cui_app_backdrop(app) == CUI_BACKDROP_BLUR_ALWAYS;
+    if (active) {
+        expect(composed || startup == CUI_BACKDROP_BLUR_ALWAYS, "startup blur activates without mode toggling");
+        expect(cui__frame_alpha(app) == 0, "the shown blur window renders with a clear background");
+        if (composed) cui__check_composed_frame(hwnd, false);
     } else {
+        expect(startup != CUI_BACKDROP_BLUR_ALWAYS, "startup blur does not disappear after showing the window");
         puts("startup blur: not exercised (unavailable)");
-        cui__check_opaque(app, hwnd);
+        cui__check_always_fallback(app, hwnd);
     }
+    cui_app_destroy(app);
+    return composed && active;
+}
+
+/* CTest sets CUI_SCREENSHOT_FRAMES=1 and sends the picture to NUL. */
+static void cui__check_screenshot_budget(void) {
+    cui_app *app = cui_app_create(&(cui_app_desc){ .width = 420, .height = 300, .hidden = true });
+    expect(app != NULL, "create a window for screenshot capture");
+    if (!app) return;
+    if (cui__step(app)) {
+        expect(cui_app_set_custom_title_bar(app, true), "change the caption in the first frame");
+        bool next = cui__step(app);
+        expect(next, "a discarded frame does not use up the screenshot frame budget");
+        if (next) expect(!cui_app_frame(app), "capture and stop after the first valid frame");
+    } else expect(false, "begin the first screenshot frame");
     cui_app_destroy(app);
 }
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
+    if (argc == 2 && strcmp(argv[1], "--screenshot-budget") == 0) {
+        cui__check_screenshot_budget();
+        printf("%d failures\n", failures);
+        return failures ? 1 : 0;
+    }
     if (argc == 2 && (strcmp(argv[1], "--startup-blur") == 0 || strcmp(argv[1], "--startup-blur-mta") == 0)) {
         bool mta = strcmp(argv[1], "--startup-blur-mta") == 0;
-        if (mta) expect(SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED)), "initialize MTA on the window thread");
-        cui__check_startup_blur();
-        if (mta) CoUninitialize();
+        bool initialized = mta && SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED));
+        if (mta) expect(initialized, "initialize MTA on the window thread");
+        if (cui__check_startup_blur())
+            expect(cui__check_startup_blur(), "composed blur works again after destroying the first window on this thread");
+        if (initialized) CoUninitialize();
         printf("%d failures\n", failures);
         return failures ? 1 : 0;
     }
@@ -383,9 +435,22 @@ int main(int argc, char **argv) {
     cui__check_material(app, hwnd, CUI_BACKDROP_POPOVER, 3);
 
     RECT before_blur = cui__client_in_screen(hwnd);
-    bool always_applied = cui_app_set_backdrop(app, CUI_BACKDROP_BLUR_ALWAYS);
-    if (composed) ShowWindow(hwnd, SW_SHOWNOACTIVATE);   /* also exercise a blur staged on an already drawn, hidden window */
+    bool immediate = cui_app_set_backdrop(app, CUI_BACKDROP_BLUR_ALWAYS);
+    if (composed) {
+        expect(!immediate && cui_app_backdrop(app) == CUI_BACKDROP_NONE, "blur is not applied on the hidden composed window");
+        expect(cui_app_set_backdrop(app, CUI_BACKDROP_NONE), "cancel staged blur by requesting the current role");
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        cui__settle(app);
+        cui__check_opaque(app, hwnd);
+        /* Stage blur on an already drawn hidden window, then show it again. */
+        ShowWindow(hwnd, SW_HIDE);
+        expect(!cui_app_set_backdrop(app, CUI_BACKDROP_BLUR_ALWAYS) && cui_app_backdrop(app) == CUI_BACKDROP_NONE,
+               "blur waits for a visible present even after a previous show");
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    }
     cui__settle(app);
+    bool always_applied = cui_app_backdrop(app) == CUI_BACKDROP_BLUR_ALWAYS;
+    expect(!immediate || always_applied, "a blur applied immediately stays active");
     if (always_applied) {
         expect(cui_app_backdrop(app) == CUI_BACKDROP_BLUR_ALWAYS, "the always-on blur is active");
         int type = cui__backdrop_type(hwnd);
@@ -400,7 +465,7 @@ int main(int argc, char **argv) {
         RECT in = cui__client_in_screen(hwnd);
         expect(EqualRect(&before_blur, &in), "switching to always-on blur preserves the content size and position");
     } else {
-        cui__check_opaque(app, hwnd);
+        cui__check_always_fallback(app, hwnd);
     }
 
     /* The DIB that carries the frame's alpha is remade when the window grows;
