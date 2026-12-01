@@ -211,6 +211,11 @@ static bool cui__win32_is_layered_backdrop(cui_window_backdrop backdrop) {
     return backdrop == CUI_BACKDROP_TRANSLUCENT || backdrop == CUI_BACKDROP_BLUR_ALWAYS;
 }
 
+static bool cui__win32_software_glass(const cui_app *app) {
+    return app->sw && app->backdrop.active != CUI_BACKDROP_NONE &&
+           !cui__win32_is_layered_backdrop(app->backdrop.active);
+}
+
 static cui_window_backdrop cui__win32_set_backdrop(cui_app *app, cui_window_backdrop backdrop) {
     cui__win32 *w = cui__w(app);
     /* An opaque swapchain or GL format cannot preserve the frame's alpha. */
@@ -573,6 +578,15 @@ static bool cui__win32_frame_message(cui_app *app, HWND hwnd, UINT msg, WPARAM w
     bool layered = (msg == WM_NCCALCSIZE || msg == WM_NCHITTEST) && cui__win32_layered(hwnd);
     if (!app->title_bar && !layered) return false;
     switch (msg) {
+    case WM_NCACTIVATE:
+        if (!wp || !cui__win32_software_glass(app)) return false;
+        *out = DefWindowProcW(hwnd, msg, wp, lp);
+        /* Activation can overwrite the top edge while the next frame is
+         * still pending. Restore the last complete image without drawing. */
+        if (app->presented_once && app->sw_pixels && w->hdc &&
+            w->width == app->sw_w && w->height == app->sw_h && !IsIconic(hwnd))
+            cui__plat_present(app, app->sw_pixels, app->sw_w, app->sw_h, app->sw_w * 4);
+        return true;
     case WM_WINDOWPOSCHANGING: {
         WINDOWPOS *p = (WINDOWPOS *)lp;
         if (!IsZoomed(hwnd) || (p->flags & (SWP_NOMOVE | SWP_NOSIZE)) ||
@@ -823,14 +837,23 @@ static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
     case WM_IME_STARTCOMPOSITION:
         if (w) cui__win32_place_ime(w);
         break;
-    case WM_SETFOCUS:
-        if (w) cui__win32_place_ime(w);
-        cui_input_focus(ui, true);
+    case WM_SETFOCUS: case WM_KILLFOCUS: {
+        bool focused = msg == WM_SETFOCUS;
+        if (focused) {
+            if (w) cui__win32_place_ime(w);
+        } else if (w && w->sys_caret_h) {
+            DestroyCaret();
+            w->sys_caret_h = 0;
+        }
+        cui_input_focus(ui, focused);
+        if (app->title_bar && cui__win32_software_glass(app)) {
+            /* DWM recomposes the glass as focus changes. Present the whole
+             * surface again even if the app drew exactly the same pixels. */
+            app->force_present = true;
+            cui_request_redraw(ui);
+        }
         return 0;
-    case WM_KILLFOCUS:
-        if (w && w->sys_caret_h) { DestroyCaret(); w->sys_caret_h = 0; }
-        cui_input_focus(ui, false);
-        return 0;
+    }
     case WM_SETCURSOR:
         if (w && LOWORD(lp) == HTCLIENT) { SetCursor(w->cursors[w->cursor]); return TRUE; }
         break;
@@ -1038,9 +1061,8 @@ void cui__plat_gl_swap(cui_app *app) {
     SwapBuffers(w->hdc);
 }
 
-/* When a system backdrop is active the frame is premultiplied BGRA with a transparent
- * background. GDI's SetDIBitsToDevice drops alpha, so draw the buffer through a DIB
- * section with AlphaBlend: the window keeps alpha 0 where the material should show. */
+/* A system backdrop needs premultiplied BGRA, including the alpha that
+ * SetDIBitsToDevice drops. Keep it in a 32-bit DIB section for presentation. */
 static void cui__win32_alpha_dib_release(cui__win32 *w) {
     if (w->alpha_dc) {
         if (w->alpha_old) SelectObject(w->alpha_dc, w->alpha_old);
@@ -1087,16 +1109,10 @@ static void cui__win32_present_alpha(cui_app *app, const void *bgra, int width, 
     cui__win32 *w = cui__w(app);
     if (!cui__win32_alpha_dib(app, width, height)) return;
     memcpy(w->alpha_bits, bgra, (size_t)stride * (size_t)height);
-    /* Clear the destination: inside the glass frame black is transparent, so parts that
-     * became transparent since the last frame do not linger. */
-    BitBlt(w->hdc, 0, 0, width, height, NULL, 0, 0, BLACKNESS);
-    BLENDFUNCTION blend;
-    blend.BlendOp = AC_SRC_OVER;
-    blend.BlendFlags = 0;
-    blend.SourceConstantAlpha = 255;
-    blend.AlphaFormat = AC_SRC_ALPHA;   /* CUI's frame is premultiplied */
-    AlphaBlend(w->hdc, 0, 0, width, height, w->alpha_dc, 0, 0, width, height, blend);
-    GdiFlush();   /* complete the batched blend before the next frame writes alpha_bits */
+    /* Replace the glass frame, including transparent pixels, in one copy. A
+     * clear followed by a blend lets DWM pick up the blank frame in between. */
+    BitBlt(w->hdc, 0, 0, width, height, w->alpha_dc, 0, 0, SRCCOPY);
+    GdiFlush();   /* complete the copy before the next frame writes alpha_bits */
 }
 
 static uint8_t *cui__win32_scratch(cui__win32 *w, size_t size) {

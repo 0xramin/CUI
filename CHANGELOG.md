@@ -32,6 +32,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 
 ### Fixed
 
+- Windows software rendering presents a system backdrop in one copy so pointer-driven redraws do not flash a blank frame. A custom title bar over a system backdrop also restores its last frame during activation, so Windows no longer leaves a white strip along the top until the app draws again.
 - Windows backdrops no longer draw a second caption over `custom_title_bar`. Translucent and always-on blur windows now fill their bounds without wide frame bands; they get rounded corners and a one-pixel outline when not maximized, and still resize at the edges. If both always-on blur setup and restoring the native frame fail, the window stays usable in translucent mode.
 - With text shaping on, wrapped Persian and Arabic text no longer reshapes on every frame: its widths stay cached between frames and line breaks are found from the shaped advances, then checked exactly. Scrolling a long screen of Persian text went from about 30 ms a frame to about 6 ms in the contributor's measurements ([#13](https://github.com/yappologistic/CUI/pull/13)).
 - Windows: the system's title bar turns dark or light with the app's theme also when the app switches it with `cui_set_theme`, as the gallery's theme button does; it followed only the theme the window opened with and the system's setting ([#138](https://github.com/yappologistic/CUI/issues/138)).
