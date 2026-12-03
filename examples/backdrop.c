@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *cui__backdrop_name(cui_window_backdrop backdrop) {
+static const char *backdrop_name(cui_window_backdrop backdrop) {
     switch (backdrop) {
     case CUI_BACKDROP_WINDOW: return "Window";
     case CUI_BACKDROP_SIDEBAR: return "Sidebar";
@@ -27,11 +27,11 @@ static const char *cui__backdrop_name(cui_window_backdrop backdrop) {
     }
 }
 
-static cui_button_variant cui__mode_variant(cui_window_backdrop current, cui_window_backdrop mode) {
+static cui_button_variant mode_variant(cui_window_backdrop current, cui_window_backdrop mode) {
     return current == mode ? CUI_BUTTON_PRIMARY : CUI_BUTTON_DEFAULT;
 }
 
-static cui_window_backdrop cui__backdrop_from_env(void) {
+static cui_window_backdrop backdrop_from_env(void) {
     const char *v = getenv("CUI_BACKDROP");
     if (!v) return CUI_BACKDROP_WINDOW;
     if (!strcmp(v, "window") || !strcmp(v, "mica")) return CUI_BACKDROP_WINDOW;
@@ -45,7 +45,7 @@ static cui_window_backdrop cui__backdrop_from_env(void) {
 }
 
 int main(void) {
-    cui_window_backdrop requested = cui__backdrop_from_env();
+    cui_window_backdrop requested = backdrop_from_env();
     const char *title_bar = getenv("CUI_CUSTOM_TITLE_BAR");
     cui_app *app = cui_app_create_with_backdrop(&(cui_app_desc){
         .title = "CUI backdrop",
@@ -79,33 +79,33 @@ int main(void) {
             cui_heading(ui, "Window backdrop", 2);
             cui_secondary(ui, "The platform material shows through the window's background.");
             cui_row(ui, .gap = 8) {
-                if (cui_button(ui, "Window", .variant = cui__mode_variant(current, CUI_BACKDROP_WINDOW)))
+                if (cui_button(ui, "Window", .variant = mode_variant(current, CUI_BACKDROP_WINDOW)))
                     next = CUI_BACKDROP_WINDOW;
-                if (cui_button(ui, "Sidebar", .variant = cui__mode_variant(current, CUI_BACKDROP_SIDEBAR)))
+                if (cui_button(ui, "Sidebar", .variant = mode_variant(current, CUI_BACKDROP_SIDEBAR)))
                     next = CUI_BACKDROP_SIDEBAR;
-                if (cui_button(ui, "Popover", .variant = cui__mode_variant(current, CUI_BACKDROP_POPOVER)))
+                if (cui_button(ui, "Popover", .variant = mode_variant(current, CUI_BACKDROP_POPOVER)))
                     next = CUI_BACKDROP_POPOVER;
             }
             cui_row(ui, .gap = 8) {
-                if (cui_button(ui, "Blur", .variant = cui__mode_variant(current, CUI_BACKDROP_BLUR)))
+                if (cui_button(ui, "Blur", .variant = mode_variant(current, CUI_BACKDROP_BLUR)))
                     next = CUI_BACKDROP_BLUR;
-                if (cui_button(ui, "Blur (always)", .variant = cui__mode_variant(current, CUI_BACKDROP_BLUR_ALWAYS)))
+                if (cui_button(ui, "Blur (always)", .variant = mode_variant(current, CUI_BACKDROP_BLUR_ALWAYS)))
                     next = CUI_BACKDROP_BLUR_ALWAYS;
-                if (cui_button(ui, "Translucent", .variant = cui__mode_variant(current, CUI_BACKDROP_TRANSLUCENT)))
+                if (cui_button(ui, "Translucent", .variant = mode_variant(current, CUI_BACKDROP_TRANSLUCENT)))
                     next = CUI_BACKDROP_TRANSLUCENT;
             }
             cui_row(ui, .gap = 8) {
-                if (cui_button(ui, "Opaque", .variant = cui__mode_variant(current, CUI_BACKDROP_NONE)))
+                if (cui_button(ui, "Opaque", .variant = mode_variant(current, CUI_BACKDROP_NONE)))
                     next = CUI_BACKDROP_NONE;
                 if (cui_button(ui, "Dark theme", .selected = dark, .tooltip = "Toggle light or dark theme", .shortcut = "D"))
                     toggle_theme = true;
                 if (win32 && cui_button(ui, "Custom title bar", .selected = custom, .tooltip = "Toggle native or custom title bar", .shortcut = "T"))
                     toggle_caption = true;
             }
-            cui_textf(ui, "Current: %s (press 1-7)", cui__backdrop_name(current));
+            cui_textf(ui, "Current: %s (press 1-7)", backdrop_name(current));
             if (caption_unavailable) cui_secondary(ui, "The native title bar is unavailable in this mode.");
             if (requested != current)
-                cui_textf(ui, "Requested: %s (not active)", cui__backdrop_name(requested));
+                cui_textf(ui, "Requested: %s (not active)", backdrop_name(requested));
             if (current == CUI_BACKDROP_TRANSLUCENT) {
                 cui_slider(ui, "Opacity", &opacity, 0, 255, .format = "%.0f");
                 cui_app_set_opacity(app, (uint8_t)opacity);
