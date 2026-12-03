@@ -161,9 +161,9 @@ CUI_API cui_window_backdrop cui_app_backdrop(cui_app *app);
 /* Sets the opacity of the translucent background (not the controls), including
  * for the next switch to CUI_BACKDROP_TRANSLUCENT: 0 is transparent, 255 opaque.
  * cui_app_create and cui_app_run default it to 0. */
-CUI_API void cui_app_set_opacity(cui_app *app, uint8_t opacity);
+CUI_API void cui_app_set_backdrop_opacity(cui_app *app, uint8_t opacity);
 /* The stored translucent opacity, or 0 without an app or on the browser shim. */
-CUI_API uint8_t cui_app_opacity(cui_app *app);
+CUI_API uint8_t cui_app_backdrop_opacity(cui_app *app);
 /* The window's size in logical points (the same units as cui_app_desc.width). */
 CUI_API void cui_app_set_size(cui_app *app, int width, int height);
 CUI_API cui_vec2 cui_app_size(cui_app *app);

@@ -139,7 +139,7 @@ static void cui__check_always_fallback(cui_app *app, HWND hwnd) {
         return;
     }
     expect(cui__is_layered(hwnd), "always-on blur recovery keeps per-pixel layered presentation");
-    expect(cui__frame_alpha(app) == cui_app_opacity(app), "layered recovery uses the stored translucent opacity");
+    expect(cui__frame_alpha(app) == cui_app_backdrop_opacity(app), "layered recovery uses the stored translucent opacity");
     cui__check_layered_frame(hwnd);
 }
 
@@ -163,8 +163,8 @@ static void cui__check_material(cui_app *app, HWND hwnd, cui_window_backdrop rol
  * with a renderer that does not support alpha. */
 static void cui__check_translucent(cui_app *app, HWND hwnd) {
     RECT before = cui__client_in_screen(hwnd);
-    cui_app_set_opacity(app, 191);   /* store it before switching to translucent */
-    expect(cui_app_opacity(app) == 191, "report the opacity stored before switching to translucent");
+    cui_app_set_backdrop_opacity(app, 191);   /* store it before switching to translucent */
+    expect(cui_app_backdrop_opacity(app) == 191, "report the opacity stored before switching to translucent");
     cui_ctx *ui = cui_app_ui(app);
     expect(cui__step(app), "begin a UI frame before changing the backdrop");
     bool exact = false;
@@ -197,8 +197,8 @@ static void cui__check_translucent(cui_app *app, HWND hwnd) {
     printf("background alpha at 191: %d\n", alpha);
     expect(alpha == 191, "opacity 191 gives the background alpha 191");
 
-    cui_app_set_opacity(app, 255);
-    expect(cui_app_opacity(app) == 255, "report the updated opacity");
+    cui_app_set_backdrop_opacity(app, 255);
+    expect(cui_app_backdrop_opacity(app) == 255, "report the updated opacity");
     cui__settle(app);
     alpha = cui__frame_alpha(app);
     printf("background alpha at 255: %d\n", alpha);
@@ -399,7 +399,7 @@ int main(int argc, char **argv) {
         return failures ? 1 : 0;
     }
     expect(!cui_app_set_backdrop(NULL, CUI_BACKDROP_NONE), "setting a role with no running app fails");
-    expect(!cui_app_set_custom_title_bar(NULL, true) && !cui_app_custom_title_bar(NULL) && cui_app_opacity(NULL) == 0,
+    expect(!cui_app_set_custom_title_bar(NULL, true) && !cui_app_custom_title_bar(NULL) && cui_app_backdrop_opacity(NULL) == 0,
            "there is no custom title bar or opacity without a running app");
     cui_app *app = cui_app_create_with_backdrop(&(cui_app_desc){
         .title = "CUI backdrop test", .width = 420, .height = 300, .hidden = true,

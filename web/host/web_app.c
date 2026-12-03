@@ -56,8 +56,8 @@ bool cui_app_custom_title_bar(cui_app *app) { (void)app; return false; }
 void cui_app_follow_system_theme(cui_app *app, bool follow) { (void)app; (void)follow; }
 bool cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop) { (void)app; return app_frame && backdrop == CUI_BACKDROP_NONE; }
 cui_window_backdrop cui_app_backdrop(cui_app *app) { (void)app; return CUI_BACKDROP_NONE; }
-void cui_app_set_opacity(cui_app *app, uint8_t opacity) { (void)app; (void)opacity; }
-uint8_t cui_app_opacity(cui_app *app) { (void)app; return 0; }
+void cui_app_set_backdrop_opacity(cui_app *app, uint8_t opacity) { (void)app; (void)opacity; }
+uint8_t cui_app_backdrop_opacity(cui_app *app) { (void)app; return 0; }
 void cui_app_set_size(cui_app *app, int width, int height) { (void)app; (void)width; (void)height; }
 cui_vec2 cui_app_size(cui_app *app) { (void)app; return (cui_vec2){ web_content_width(0), web_content_height(0) }; }
 bool cui_app_is_software(cui_app *app) { (void)app; return true; }

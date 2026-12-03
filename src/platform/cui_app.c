@@ -254,14 +254,14 @@ cui_window_backdrop cui_app_backdrop(cui_app *app) {
     return app ? app->backdrop.active : CUI_BACKDROP_NONE;
 }
 
-void cui_app_set_opacity(cui_app *app, uint8_t opacity) {
+void cui_app_set_backdrop_opacity(cui_app *app, uint8_t opacity) {
     app = cui__app_or_current(app);
     if (!app || app->backdrop.opacity == opacity) return;
     app->backdrop.opacity = opacity;
     if (app->backdrop.active == CUI_BACKDROP_TRANSLUCENT) cui_request_redraw(app->ui);
 }
 
-uint8_t cui_app_opacity(cui_app *app) {
+uint8_t cui_app_backdrop_opacity(cui_app *app) {
     app = cui__app_or_current(app);
     return app ? app->backdrop.opacity : 0;
 }

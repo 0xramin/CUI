@@ -108,7 +108,7 @@ int main(void) {
                 cui_textf(ui, "Requested: %s (not active)", backdrop_name(requested));
             if (current == CUI_BACKDROP_TRANSLUCENT) {
                 cui_slider(ui, "Opacity", &opacity, 0, 255, .format = "%.0f");
-                cui_app_set_opacity(app, (uint8_t)opacity);
+                cui_app_set_backdrop_opacity(app, (uint8_t)opacity);
             }
             if (!custom && (current == CUI_BACKDROP_TRANSLUCENT || current == CUI_BACKDROP_BLUR_ALWAYS))
                 cui_secondary(ui, "Alt+F4 closes the window, including when a fallback has no system title bar.");
