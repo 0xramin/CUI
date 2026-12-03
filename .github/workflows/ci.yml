@@ -138,6 +138,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check that tools/check_pr.py finds what it should
         run: python3 tools/test_check_pr.py
+      - name: Check the API export (tools/export_api.py)
+        run: python3 tools/test_export_api.py
 
   first-steps:
     name: First steps, as the guide gives them
