@@ -101,8 +101,12 @@ def macro_call(name, params, body, functions):
     params = [p for p in params if p != "..."]
     if not sig or len(passed) != len(sig["params"]) - (opts is not None) or any(p not in passed for p in params):
         sys.exit(f"export_api: cannot match the parameters of the macro {name} to those of {fn}")
+    if any(a.strip("() ") not in params for _, end_args in calls[1:] for a in end_args):
+        sys.exit(f"export_api: the end function of the block {name} takes a value that is not one of its parameters")
     return {"symbols": [c[0] for c in calls], "block": bool(scope), "opts_struct": opts,
-            "params": [sig["params"][passed.index(p)] for p in params]}
+            "params": [sig["params"][passed.index(p)] for p in params],
+            "fixed": [{"name": sig["params"][k]["name"], "value": args[k].strip()}
+                      for k, p in enumerate(passed) if p not in params]}
 
 
 # ---------------------------------------------------------------- structs, enums, colors, icons
@@ -131,7 +135,7 @@ def c_int(expr, known):
         if isinstance(n, ast.BinOp) and type(n.op) in ops: return ops[type(n.op)](ev(n.left), ev(n.right))
         raise ValueError(expr)
     try: return ev(ast.parse(expr, mode="eval"))
-    except (ValueError, KeyError, SyntaxError): sys.exit(f"export_api: cannot work out the enum value '{expr}'")
+    except (ValueError, KeyError, SyntaxError): sys.exit(f"export_api: cannot work out the value '{expr}'")
 
 
 def enum_values(body, known):
@@ -160,8 +164,8 @@ def enum_values(body, known):
     return out
 
 
-def enums():
-    named, unnamed, known = {}, [], {}
+def enums(known):
+    named, unnamed = {}, []
     for rel in site.REF_HEADERS:
         src = site.read(rel)
         lines = src.split("\n")
@@ -196,6 +200,68 @@ def icons():
     return out
 
 
+def typedefs(structs):
+    """The typedef names that are not a struct or enum with a body: opaque handles (cui_ctx),
+    aliases of another type (cui_id is uint32_t) and function pointers (cui_paint_fn)."""
+    out = {}
+    for rel in site.REF_HEADERS:
+        lines = site.read(rel).split("\n")
+        for i, ln in enumerate(lines):
+            if not re.match(r"\s*typedef\b", ln): continue
+            k, text = i, ln
+            while ";" not in site.strip_comments(text) and k + 1 < len(lines):
+                k += 1; text += "\n" + lines[k]
+            decl = re.sub(r"\s+", " ", site.strip_comments(text)).strip()
+            decl = decl[:decl.index(";") + 1] if ";" in decl else decl
+            if "{" in decl: continue                     # a struct or enum with a body: in the structs and enums
+            beside = re.search(r";[ \t]*(/\*.*?\*/|//[^\n]*)", text, re.S)
+            doc = comment_markdown(beside.group(1)) if beside else site.comment_above(lines, i, comment_markdown)
+            entry = {"header": rel, "declaration": decl, "doc": doc}
+            fwd = re.fullmatch(r"typedef (struct|union) (\w+) (\w+);", decl)
+            fp = re.fullmatch(r"typedef (.+?)\(\s*\*\s*(\w+)\s*\)\s*\((.*)\);", decl)
+            if fwd and fwd.group(2) == fwd.group(3):
+                name = fwd.group(3)
+                if name in structs: continue             # declared ahead of its body, which is listed
+                entry.update({"kind": "opaque", "type": f"{fwd.group(1)} {name}"})
+            elif fp:
+                name = fp.group(2)
+                ret, params, variadic = prototype(name, f"{fp.group(1)}{name}({fp.group(3)})")
+                entry.update({"kind": "function_pointer", "type": site.parse_decl(decl[len("typedef "):-1])[0][1],
+                              "returns": ret, "params": params, "variadic": variadic})
+            else:
+                parsed = site.parse_decl(decl[len("typedef "):-1])
+                if len(parsed) != 1: sys.exit(f"export_api: cannot read the typedef '{decl}'")
+                name = parsed[0][0]
+                entry.update({"kind": "alias", "type": parsed[0][1]})
+            if name in out: sys.exit(f"export_api: the typedef {name} is declared twice")
+            out[name] = entry
+    return out
+
+
+def constants(known):
+    """The object-like CUI_ macros whose value is an integer (CUI_REGEX_GROUPS 10), with that value.
+    A macro defined inside an #if, which may differ between platforms, is left out."""
+    out = {}
+    for rel in site.REF_HEADERS:
+        depth, first = 0, True
+        for ln in site.read(rel).split("\n"):
+            d = re.match(r"\s*#\s*(\w+)\s*(.*)", ln)
+            if not d: continue
+            # depth 1 is inside the header's include guard, which holds all of it
+            if first and d.group(1) != "ifndef": sys.exit(f"export_api: {rel} does not start with an include guard")
+            first = False
+            if d.group(1) in ("if", "ifdef", "ifndef"): depth += 1
+            elif d.group(1) == "endif": depth -= 1
+            m = re.fullmatch(r"(CUI_(?!_)\w+)(?:\s+(.*))?", d.group(2)) if d.group(1) == "define" else None
+            if not m or depth != 1: continue
+            body = site.strip_comments(m.group(2) or "").strip()
+            if not body or not re.fullmatch(r"[\w\s()+\-*<>|&~]+", body) or re.search(r"\w\s*\(", body): continue
+            if re.search(r"\b\d+[eE][+-]?\d", body): continue    # a float such as 1e3
+            known[m.group(1)] = value = c_int(body, known)
+            out[m.group(1)] = {"header": rel, "value": value, "definition": body}
+    return out
+
+
 # ---------------------------------------------------------------- the export
 def export():
     items, cats, _, _ = site.component_pages()
@@ -224,15 +290,23 @@ def export():
         functions[name] = {"header": sec["header"], "section": sec["title"], "returns": ret, "params": params,
                            "variadic": variadic, "deprecated": bool(re.match(r"Deprecated\b", doc)),
                            "summary": summary_of(doc), "doc": doc}
+    # a struct named _opts is an options struct even when no macro fills it (cui_canvas_ex takes a cui_canvas_opts *)
+    for name in [n for n in out_data if n.endswith("_opts")]:
+        out_opts[name] = out_data.pop(name)
 
     calls, wrapped, pairs = {}, set(), {}
     for name, params, body in macros():
-        calls[name] = macro_call(name, params, body, functions)
-        if calls[name]["block"]: pairs[calls[name]["symbols"][0]] = calls[name]["symbols"][1]
-        elif calls[name]["opts_struct"]: wrapped.add(calls[name]["symbols"][0])
+        c = calls[name] = macro_call(name, params, body, functions)
+        if c["block"]: pairs[c["symbols"][0]] = c["symbols"][1]
+        # a function a macro passes the named arguments to is not a call of its own: the _ex function
+        # behind a named-argument macro or a block. A block's _begin without _ex (cui_dialog_begin) is one.
+        if c["opts_struct"] and (not c["block"] or c["symbols"][0].endswith("_ex")): wrapped.add(c["symbols"][0])
     for name in functions:
         if name not in wrapped and name not in calls:
-            calls[name] = {"symbols": [name], "block": False, "opts_struct": None, "params": functions[name]["params"]}
+            ps = functions[name]["params"]   # a function takes its options, if any, as a pointer parameter
+            opts = [m.group(1) for m in (re.fullmatch(r"const (cui_\w+) \*", p["type"]) for p in ps) if m and m.group(1) in out_opts]
+            if len(opts) > 1: sys.exit(f"export_api: {name} takes more than one options struct")
+            calls[name] = {"symbols": [name], "block": False, "params": ps, "fixed": [], "opts_struct": opts[0] if opts else None}
     for name, c in calls.items():
         fn = functions[c["symbols"][0]]
         # what closes a call you close yourself: the pair a block macro makes, or the _end of a _begin
@@ -243,8 +317,13 @@ def export():
         c.update({"header": fn["header"], "section": fn["section"], "returns": fn["returns"], "variadic": fn["variadic"],
                   "end": end, "page": page, "category": items[page]["category"] if page else None,
                   "deprecated": fn["deprecated"], "summary": fn["summary"], "doc": fn["doc"]})
+    # nor is the end function of a block whose begin is not a call (cui_table_end), unless another call ends with it
+    ends = {c["end"] for c in calls.values()}
+    for name in {pairs[b] for b in pairs if b in wrapped} - ends:
+        del calls[name]
 
-    named, unnamed = enums()
+    known = {}                        # the value of each enum constant and integer macro, for those after it
+    named, unnamed = enums(known)
     version = re.search(r"project\(cui\s+VERSION\s+([\d.]+)", site.read("CMakeLists.txt")).group(1)
     return {
         "schema_version": SCHEMA_VERSION,
@@ -259,6 +338,8 @@ def export():
         "data_structs": out_data,
         "enums": named,
         "unnamed_enums": unnamed,
+        "typedefs": typedefs(set(out_opts) | set(out_data)),
+        "constants": constants(known),
         "colors": colors(),
         "icons": icons(),
     }

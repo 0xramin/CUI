@@ -46,7 +46,7 @@ def main():
 
     # the envelope
     keys = {"schema_version", "cui_version", "headers", "categories", "pages", "calls", "functions",
-            "opts_structs", "data_structs", "enums", "unnamed_enums", "colors", "icons"}
+            "opts_structs", "data_structs", "enums", "unnamed_enums", "typedefs", "constants", "colors", "icons"}
     check("top-level keys", set(api) == keys, sorted(set(api) ^ keys))
     check("schema_version is 1", api["schema_version"] == 1)
     cmake = re.search(r"project\(cui\s+VERSION\s+([\d.]+)", read("CMakeLists.txt")).group(1)
@@ -75,6 +75,16 @@ def main():
         if c["block"] != (len(c["symbols"]) == 2): bad.append((name, "block"))
         if not all(set(p) == {"name", "type"} and p["name"] and p["type"] for p in c["params"]): bad.append((name, "params"))
         if not isinstance(c["returns"], str) or not c["returns"] or not isinstance(c["doc"], str): bad.append((name, "returns/doc"))
+        if not isinstance(c.get("fixed"), list) or not all(set(x) == {"name", "value"} and x["name"] and x["value"] for x in c["fixed"]):
+            bad.append((name, "fixed"))
+            continue
+        # params, fixed and the options together are every parameter of the first function, each once
+        sig = [p["name"] for p in api["functions"][c["symbols"][0]]["params"]]
+        mine = [p["name"] for p in c["params"]] + [x["name"] for x in c["fixed"]]
+        by_ptr = [p for p in c["params"] if c["opts_struct"] and p["type"] == "const %s *" % c["opts_struct"]]
+        if c["opts_struct"] and not by_ptr: mine.append(sig[-1])        # named arguments: the last parameter
+        if sorted(mine) != sorted(sig) or len(by_ptr) > 1: bad.append((name, "params + fixed + options"))
+        if by_ptr and c["symbols"] != [name]: bad.append((name, "a macro that takes its options as a pointer"))
     for name, f in api["functions"].items():
         if not all(set(p) == {"name", "type"} and p["name"] and p["type"] for p in f["params"]): bad.append((name, "params"))
     for group in ("opts_structs", "data_structs"):
@@ -107,8 +117,36 @@ def main():
     check("cui_dialog_begin is closed by cui_dialog_end", api["calls"].get("cui_dialog_begin", {}).get("end") == "cui_dialog_end")
     check("cui_row is a block with cui_box options", api["calls"].get("cui_row", {}).get("symbols") == ["cui_row_begin", "cui_box_end"]
           and api["calls"]["cui_row"]["opts_struct"] == "cui_box")
-    check("cui_prop_vec3 leaves out the count its macro passes",
-          [p["name"] for p in api["calls"].get("cui_prop_vec3", {}).get("params", [])] == ["ui", "label", "value"])
+    vec3 = api["calls"].get("cui_prop_vec3", {})
+    check("cui_prop_vec3 leaves out the count its macro passes, and has it in fixed",
+          [p["name"] for p in vec3.get("params", [])] == ["ui", "label", "value"]
+          and vec3.get("fixed") == [{"name": "components", "value": "3"}] and vec3.get("symbols") == ["cui_prop_vec_ex"]
+          and "components" in [p["name"] for p in api["functions"]["cui_prop_vec_ex"]["params"]], vec3.get("fixed"))
+    check("a function call fixes nothing", all(c["fixed"] == [] for n, c in api["calls"].items() if c["symbols"] == [n]))
+
+    # the _ex functions a macro passes named arguments to are not calls, nor the end of a block whose begin is one
+    for block, begin, end in (("cui_board_item", "cui_board_item_begin_ex", "cui_board_item_end"),
+                              ("cui_skeleton_group", "cui_skeleton_group_begin_ex", "cui_skeleton_group_end"),
+                              ("cui_table", "cui_table_begin_ex", "cui_table_end"),
+                              ("cui_veil", "cui_veil_begin_ex", "cui_veil_end")):
+        check("%s is only in functions and in the block %s" % (begin, block),
+              begin not in api["calls"] and end not in api["calls"] and begin in api["functions"] and end in api["functions"]
+              and api["calls"].get(block, {}).get("symbols") == [begin, end] and api["calls"][block]["block"] is True)
+    wrapped = {c["symbols"][0] for n, c in api["calls"].items()
+               if c["symbols"] != [n] and c["opts_struct"] and c["symbols"][0].endswith("_ex")}
+    check("no _ex function behind a macro is a call", not wrapped & set(api["calls"]), sorted(wrapped & set(api["calls"])))
+    canvas = api["calls"].get("cui_canvas_ex", {})
+    check("cui_canvas_ex, which no macro wraps, is a call that takes cui_canvas_opts as a pointer",
+          canvas.get("symbols") == ["cui_canvas_ex"] and canvas.get("opts_struct") == "cui_canvas_opts"
+          and canvas.get("params", [{}])[-1] == {"name": "opts", "type": "const cui_canvas_opts *"}
+          and "cui_canvas_opts" in api["opts_structs"], canvas.get("opts_struct"))
+    dbegin = api["calls"].get("cui_dialog_begin", {})
+    check("cui_dialog_begin is a call that takes cui_dialog_opts as a pointer",
+          dbegin.get("opts_struct") == "cui_dialog_opts" and dbegin.get("end") == "cui_dialog_end"
+          and [p["name"] for p in dbegin.get("params", [])] == ["ui", "title", "open", "opts"], dbegin.get("opts_struct"))
+    missing = [n for n, c in api["calls"].items() if c["symbols"] == [n] and not c["opts_struct"]
+               and any(re.fullmatch(r"const (\w+) \*", p["type"]) and p["type"][6:-2] in api["opts_structs"] for p in c["params"])]
+    check("every function call that takes an options struct names it", not missing, missing)
     check("multi-page text and text-field widgets link to their pages",
           all(api["calls"].get(n, {}).get("page") == "text" and api["calls"][n]["category"] == "basics"
               for n in ("cui_heading", "cui_secondary", "cui_link", "cui_textf"))
@@ -147,6 +185,43 @@ def main():
     check("cui_cursor is there", "CUI_CURSOR_ARROW" in [v["name"] for v in api["enums"].get("cui_cursor", {"values": []})["values"]])
     flags = {v["name"]: v["value"] for e in api["unnamed_enums"] for v in e["values"]}
     check("unnamed enums: CUI_CHANGED = 1, CUI_SUBMITTED = 2", flags.get("CUI_CHANGED") == 1 and flags.get("CUI_SUBMITTED") == 2)
+
+    # typedefs and constants
+    tds = api["typedefs"]
+    paint = tds.get("cui_paint_fn", {})
+    check("cui_paint_fn is a function pointer typedef",
+          paint.get("kind") == "function_pointer" and paint.get("returns") == "void"
+          and paint.get("declaration") == "typedef void (*cui_paint_fn)(cui_ctx *ui, cui_rect rect, void *user);"
+          and paint.get("type") == "void (*)(cui_ctx *ui, cui_rect rect, void *user)"
+          and [p["name"] for p in paint.get("params", [])] == ["ui", "rect", "user"], paint)
+    check("cui_ctx and cui_app are opaque, cui_id is uint32_t",
+          tds.get("cui_ctx", {}).get("kind") == "opaque" and tds.get("cui_app", {}).get("kind") == "opaque"
+          and tds.get("cui_id", {}).get("kind") == "alias" and tds["cui_id"].get("type") == "uint32_t")
+    typedef_names = {n for h in headers for n in re.findall(r"^\s*typedef\b[^;{]*?\b(\w+)\s*(?:\)\s*\([^;]*\))?;", flat[h], re.M)}
+    typedef_names -= set(api["opts_structs"]) | set(api["data_structs"]) | set(api["enums"])
+    check("typedefs: every typedef without a body that is not a listed struct (%d)" % len(typedef_names),
+          set(tds) == typedef_names, sorted(set(tds) ^ typedef_names))
+    check("typedefs and structs do not overlap", not set(tds) & (set(api["opts_structs"]) | set(api["data_structs"]) | set(api["enums"])))
+    types = [p["type"] for f in list(api["functions"].values()) + [t for t in tds.values() if "params" in t] for p in f["params"]]
+    types += [f["returns"] for f in api["functions"].values()]
+    types += [fl["type"] for g in ("opts_structs", "data_structs") for st in api[g].values() for fl in st["fields"]]
+    named = set(api["opts_structs"]) | set(api["data_structs"]) | set(api["enums"]) | set(tds)
+    unknown = sorted({n for t in types for n in re.findall(r"\bcui_\w+", t)} - named)
+    check("every cui_ type in a signature or field is a struct, enum or typedef", not unknown, unknown)
+    defines = dict(re.findall(r"^#define\s+(CUI_[A-Z0-9_]+)\s+([0-9]+)\s*$", read("include/cui/cui.h"), re.M))
+    consts = api["constants"]
+    check("constants: CUI_REGEX_GROUPS and CUI_FLAG_ENVS with their values",
+          consts.get("CUI_REGEX_GROUPS", {}).get("value") == int(defines["CUI_REGEX_GROUPS"])
+          and consts.get("CUI_FLAG_ENVS", {}).get("value") == int(defines["CUI_FLAG_ENVS"]),
+          {n: consts.get(n) for n in ("CUI_REGEX_GROUPS", "CUI_FLAG_ENVS")})
+    check("constants: every integer #define in cui.h", {n: int(v) for n, v in defines.items()} == {n: c["value"] for n, c in consts.items()
+                                                       if c["header"] == "include/cui/cui.h"}, sorted(set(defines) ^ set(consts)))
+    check("constants leave out a macro whose value depends on the platform", "CUI_MOD_PRIMARY" not in consts)
+    enum_consts = {v["name"] for e in list(api["enums"].values()) + api["unnamed_enums"] for v in e["values"]}
+    bounds = {b for g in ("opts_structs", "data_structs") for st in api[g].values() for fl in st["fields"]
+              for b in re.findall(r"\[\s*([A-Za-z_]\w*)\s*\]", fl["type"])}
+    check("every named array bound in a struct is a constant or an enum constant (%s)" % ", ".join(sorted(bounds)),
+          bounds and bounds <= set(consts) | enum_consts, sorted(bounds - set(consts) - enum_consts))
 
     # colors and icons
     colors = re.findall(r"^#define\s+(CUI_COLOR_\w+)", read("include/cui/cui.h"), re.M)
