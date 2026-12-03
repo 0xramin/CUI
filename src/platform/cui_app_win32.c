@@ -1395,7 +1395,7 @@ void cui__plat_present(cui_app *app, const void *bgra, int width, int height, in
             (void)cui__win32_present_layered(app, bgra, width, height, stride);   /* one retry: the first frame can race the style change */
         return;
     }
-    if (app->ui && app->ui->background_alpha_set) {
+    if (app->backdrop.active != CUI_BACKDROP_NONE) {   /* a DWM material shows through the frame's alpha */
         cui__win32_present_alpha(app, bgra, width, height, stride);
         return;
     }

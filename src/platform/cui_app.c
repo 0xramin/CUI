@@ -234,8 +234,6 @@ bool cui_app_set_custom_title_bar(cui_app *app, bool custom) {
 
 void cui__app_set_applied_backdrop(cui_app *app, cui_window_backdrop role) {
     app->backdrop.active = role;
-    uint8_t alpha = role == CUI_BACKDROP_NONE ? 255 : role == CUI_BACKDROP_TRANSLUCENT ? app->backdrop.opacity : 0;
-    cui__set_background_alpha(app->ui, alpha, role != CUI_BACKDROP_NONE);
     app->force_present = true;   /* even a failed switch can change native presentation state */
     cui_request_redraw(app->ui);
 }
@@ -260,8 +258,7 @@ void cui_app_set_opacity(cui_app *app, uint8_t opacity) {
     app = cui__app_or_current(app);
     if (!app || app->backdrop.opacity == opacity) return;
     app->backdrop.opacity = opacity;
-    if (app->backdrop.active == CUI_BACKDROP_TRANSLUCENT)
-        cui__set_background_alpha(app->ui, opacity, true);
+    if (app->backdrop.active == CUI_BACKDROP_TRANSLUCENT) cui_request_redraw(app->ui);
 }
 
 uint8_t cui_app_opacity(cui_app *app) {
@@ -302,13 +299,24 @@ void cui__app_set_clipboard_cache(cui_app *app, const char *utf8) {
     if (app->clipboard) memcpy(app->clipboard, utf8, n + 1);
 }
 
+/* What the renderers draw: the backdrop decides the alpha of the background, and without one it
+ * stays opaque whatever alpha the theme's background has, as before backdrops. The software and
+ * OpenGL renderers clear premultiplied, so 255 draws the theme's color unchanged. */
+static cui_draw_data cui__app_draw_data(const cui_app *app) {
+    cui_draw_data frame = *cui_get_draw_data(app->ui);
+    cui_window_backdrop role = app->backdrop.active;
+    frame.clear_color.a = role == CUI_BACKDROP_NONE ? 255 : role == CUI_BACKDROP_TRANSLUCENT ? app->backdrop.opacity : 0;
+    return frame;
+}
+
 void cui__app_render(cui_app *app) {
     if (app->in_frame) {
         cui_end_frame(app->ui);
         app->in_frame = false;
     }
     if (app->discard_frame) return;
-    const cui_draw_data *dd = cui_get_draw_data(app->ui);
+    cui_draw_data frame = cui__app_draw_data(app);
+    const cui_draw_data *dd = &frame;
     int w = dd->width_px, h = dd->height_px;
     if (w <= 0 || h <= 0) return;
 #if CUI__APP_GPU
@@ -476,7 +484,8 @@ bool cui_app_screenshot(cui_app *app, void *rgba, int width, int height) {
     }
 #endif
     if (app->in_frame) cui__app_render(app);
-    dd = cui_get_draw_data(app->ui);
+    cui_draw_data frame = cui__app_draw_data(app);
+    dd = &frame;
     int w = dd->width_px, h = dd->height_px;
     if (app->gl) {
         /* re-render without swapping so the back buffer holds the frame */

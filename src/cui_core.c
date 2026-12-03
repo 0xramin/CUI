@@ -246,8 +246,6 @@ cui_ctx *cui_create(const cui_ctx_desc *desc) {
     for (int i = 0; i < ui->bucket_count; i++) ui->state_buckets[i] = -1;
     ui->state_free = -1;
     ui->window_focused = true;
-    ui->background_alpha = 255;
-    ui->background_alpha_set = false;
     ui->wakeup = -1;
     ui->settle_frames = 2;
     ui->toast_next_handle = 1;
@@ -282,13 +280,6 @@ void cui_destroy(cui_ctx *ui) {
     cui__free(ui, ui->arena);
     cui_allocator a = ui->alloc;
     a.free(ui, a.user);
-}
-
-void cui__set_background_alpha(cui_ctx *ui, uint8_t alpha, bool set) {
-    if (!ui || (ui->background_alpha == alpha && ui->background_alpha_set == set)) return;
-    ui->background_alpha = alpha;
-    ui->background_alpha_set = set;
-    cui_request_redraw(ui);
 }
 
 void cui_set_renderer(cui_ctx *ui, const cui_renderer_iface *r) {
@@ -1205,7 +1196,6 @@ void cui_end_frame(cui_ctx *ui) {
     dd->width_px = (int)(ui->vw * ui->scale + 0.5f);
     dd->height_px = (int)(ui->vh * ui->scale + 0.5f);
     dd->clear_color = ui->theme.colors[CUI_TOKEN_BACKGROUND];
-    if (ui->background_alpha_set) dd->clear_color.a = ui->background_alpha;
     dd->font_atlas = ui->atlas_tex;
     cui_id owner = ui->component_input.focus_owner;
     cui_id request = ui->component_input.focus_request;
