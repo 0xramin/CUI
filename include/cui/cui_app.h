@@ -58,7 +58,7 @@ typedef enum cui_window_state {
  * for a title bar there. */
 typedef enum cui_window_backdrop {
     CUI_BACKDROP_NONE = 0,         /* an opaque window, the default */
-    CUI_BACKDROP_TRANSLUCENT = 1,  /* the desktop shows through the background; opacity controls it */
+    CUI_BACKDROP_TRANSLUCENT = 1,  /* the desktop shows through the background; cui_app_set_backdrop_opacity sets how much */
     CUI_BACKDROP_BLUR = 2,         /* a blur behind the window, following window focus */
     CUI_BACKDROP_BLUR_ALWAYS = 3,  /* a blur that stays when the window is not focused */
     CUI_BACKDROP_WINDOW = 4,      /* the window material: Mica, or window vibrancy */
@@ -118,9 +118,9 @@ CUI_API cui_app *cui_app_create(const cui_app_desc *desc);
  * Pass NULL for default window options. An unsupported or unknown role does not
  * prevent creation; check cui_app_backdrop for the applied role. On Win32 this
  * opts an automatic or software window into composition where available, even
- * with CUI_BACKDROP_NONE. Opacity is for the translucent background only:
+ * with CUI_BACKDROP_NONE. backdrop_opacity is for the translucent background only:
  * 0 is fully transparent, 255 is opaque. */
-CUI_API cui_app *cui_app_create_with_backdrop(const cui_app_desc *desc, cui_window_backdrop backdrop, uint8_t opacity);
+CUI_API cui_app *cui_app_create_with_backdrop(const cui_app_desc *desc, cui_window_backdrop backdrop, uint8_t backdrop_opacity);
 CUI_API void cui_app_destroy(cui_app *app);
 
 /* Presents the previous frame, waits for input or animation, then begins a
@@ -132,7 +132,7 @@ CUI_API cui_ctx *cui_app_ui(cui_app *app);
 /* Creates the app, calls frame() until the window closes, destroys it. */
 CUI_API int cui_app_run(const cui_app_desc *desc, void (*frame)(cui_ctx *ui, void *user), void *user);
 /* As cui_app_run, with the startup options of cui_app_create_with_backdrop. */
-CUI_API int cui_app_run_with_backdrop(const cui_app_desc *desc, cui_window_backdrop backdrop, uint8_t opacity,
+CUI_API int cui_app_run_with_backdrop(const cui_app_desc *desc, cui_window_backdrop backdrop, uint8_t backdrop_opacity,
                                       void (*frame)(cui_ctx *ui, void *user), void *user);
 
 /* The functions below take NULL for "the app that is running", which is how a
@@ -160,9 +160,11 @@ CUI_API bool cui_app_set_backdrop(cui_app *app, cui_window_backdrop backdrop);
 CUI_API cui_window_backdrop cui_app_backdrop(cui_app *app);
 /* Sets the opacity of the translucent background (not the controls), including
  * for the next switch to CUI_BACKDROP_TRANSLUCENT: 0 is transparent, 255 opaque.
- * cui_app_create and cui_app_run default it to 0. */
+ * Call on the window thread. cui_app_create and cui_app_run default it to 0, so
+ * a window switched to CUI_BACKDROP_TRANSLUCENT without setting it first has a
+ * fully transparent background. */
 CUI_API void cui_app_set_backdrop_opacity(cui_app *app, uint8_t opacity);
-/* The stored translucent opacity, or 0 without an app or on the browser shim. */
+/* The opacity CUI_BACKDROP_TRANSLUCENT uses, or 0 without an app or in the web build. */
 CUI_API uint8_t cui_app_backdrop_opacity(cui_app *app);
 /* The window's size in logical points (the same units as cui_app_desc.width). */
 CUI_API void cui_app_set_size(cui_app *app, int width, int height);
