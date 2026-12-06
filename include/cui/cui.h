@@ -2804,6 +2804,7 @@ typedef struct cui_week_opts {
     float hour_height;         /* points per hour, default 52 */
     cui_size height;
     bool read_only;
+    bool plain;                /* no surface, border or rounded corners: the grid sits on what you draw behind it */
 } cui_week_opts;
 /* Returns the activated event index or -1. Read-only events still activate.
  * Pointer activation requires staying within the drag threshold through release.
@@ -2879,6 +2880,7 @@ typedef struct cui_gantt_opts {
     cui_size height;
     int today;                 /* day to mark as today, counted from `origin`, with an accent line and a "Today" chip; 0 marks none */
     bool read_only;
+    bool plain;                /* no surface, border or rounded corners: the chart sits on what you draw behind it */
 } cui_gantt_opts;
 /* Returns the activated task index or -1. Read-only tasks still activate.
  * A drag ends when the task list shrinks, the chart is disabled or

@@ -6368,6 +6368,35 @@ static void test_gantt_state(void) {
     CHECK(auto_active[2] > auto_active[0]);                                 /* the first series color, blue */
 }
 
+typedef struct { bool plain; cui_cal_event ev[1]; cui_gantt_task tasks[2]; } plain_plan_ctx;
+static void build_plain_plan(cui_ctx *ui, void *user) {
+    plain_plan_ctx *p = user;
+    cui_date week = { 2024, 3, 4 };   /* a week in the past: no today circle or time line */
+    cui_column(ui, .pad = 20, .gap = 20, .width = CUI_FILL, .height = CUI_FILL, .bg = PLAIN_BACKDROP) {
+        cui_week_calendar(ui, "week", week, p->ev, 1, .start_hour = 8, .end_hour = 14, .hour_height = 30, .height = CUI_PX(180), .plain = p->plain);
+        cui_gantt(ui, "plan", p->tasks, 2, week, 20, .day_width = 30, .plain = p->plain);
+    }
+}
+
+/** `plain` leaves out the week calendar's and the gantt chart's own fill and border; the
+ * gantt's header bands stay. */
+static void test_planning_plain(void) {
+    printf("week calendar, gantt: plain leaves out the background\n");
+    for (int plain = 0; plain < 2; plain++) {
+        cui_ctx *ui = new_ctx();
+        cui_input_mouse_leave(ui);
+        plain_plan_ctx p = { plain != 0, { { "Review", NULL, 2, 9, 10, CUI_TONE_VIOLET } },
+                             { { "Research", NULL, 0, 5, 1.0f, 0, -1, false }, { "Build", NULL, 6, 12, 0.4f, 0, 0, false } } };
+        run(ui, build_plain_plan, &p, 3);
+        cui_rect w = cui_get_rect(ui, cui_make_id(ui, "week")), g = cui_get_rect(ui, cui_make_id(ui, "plan"));
+        CHECK(w.w > 700 && w.h > 200 && g.w > 700 && g.h > 100);
+        CHECK(backdrop_points(ui, w) == (plain ? 2 : 0));
+        CHECK(backdrop_points(ui, g) == (plain ? 2 : 0));
+        CHECK(!shows_backdrop(ui, g.x + 4, g.y + 10));   /* the task list's header band */
+        cui_destroy(ui);
+    }
+}
+
 /* draw data and renderer ------------------------------------------------ */
 
 static void build_rect(cui_ctx *ui, void *u) {
@@ -13331,6 +13360,7 @@ int main(void) {
     test_sankey_node_colors();
     test_sankey_link_click();
     test_gantt_state();
+    test_planning_plain();
     test_renderer();
     test_scroll_fade();
     test_pretty_wrap();

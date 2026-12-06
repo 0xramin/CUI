@@ -1702,6 +1702,8 @@ Drag an event to move it (it snaps to 15 minutes and keeps its length) or pull i
 
 The calendar checks the drag threshold through the release frame in both modes. A drag ends when the event list shrinks, the calendar is disabled or `read_only` changes. Moving an event again takes a new press.
 
+`plain` leaves out the calendar's own surface, border and rounded corners, so the grid sits on whatever you draw behind it; without the frame, the grid stays open at its right and bottom edges.
+
 ### Month calendar
 
 A month grid with the events of each day, for schedules and planners.
@@ -1746,6 +1748,8 @@ int clicked = cui_gantt(ui, "plan", tasks, 4, start_date, 28, .today = 10);
 Drag a bar to reschedule it, or drag either end to change its length. Bars are colored by `state`: done in green, active in the first series color, planned in a neutral tint with a dashed edge. `CUI_GANTT_AUTO`, the default, works the state out: a progress of 1 is done, any progress is active, and untouched work is planned when it starts after `today` and active once that day has come. A task's `tone`, when set, replaces the state's color. The filled part of a bar is its progress, with the percentage at the bar's end when the name leaves room for it. Dependencies are soft curves with small arrowheads, running behind the bars; when a task starts before the one it waits for ends, the curve leaves from that bar's edge. A milestone is an outlined diamond labelled with its name and date. `today` draws an accent line over the rows with a small "Today" chip in the header, and weekends are lightly shaded. A focused bar moves a day with the arrow keys and changes its length with Shift and the arrows. A drag ends when the task list shrinks, the chart is disabled or `read_only` changes. Moving a bar again takes a new press.
 
 In read-only mode, clicking a bar or pressing Enter or Space on the focused task returns its index. Moving and resizing are disabled.
+
+`plain` leaves out the chart's own surface, border and rounded corners, so it sits on whatever you draw behind it; the header bands, the line between the task list and the timeline, and the fade at the timeline's edge (in the color of the nearest opaque background) stay.
 
 ### Node editor
 
