@@ -11522,6 +11522,27 @@ static void test_disabled_candlestick_wheel(void) {
     cui_destroy(ui);
 }
 
+/** A keyboard-focused chart keeps its candles and adds the focus ring. */
+static void test_candlestick_focus_ring(void) {
+    printf("candlestick: the focus ring does not replace the chart\n");
+    cui_ctx *ui = new_ctx();
+    candle_wheel_case c = {0};
+    cui_set_viewport(ui, 480, 240, 1);
+    cui_set_reduced_motion(ui, true);
+    for (int i = 0; i < 80; i++) {
+        float value = 100 + (float)(i % 17);
+        c.candles[i] = (cui_candle){ value, value + 3, value - 2, value + 1, 0 };
+    }
+    cui_input_mouse_leave(ui);
+    run(ui, build_candle_wheel, &c, 4);
+    int unfocused = cui_get_draw_data(ui)->vertex_count;
+    CHECK(unfocused > 100);
+    key(ui, build_candle_wheel, &c, CUI_KEY_TAB, 0);
+    run(ui, build_candle_wheel, &c, 2);
+    CHECK(cui_get_draw_data(ui)->vertex_count > unfocused);   /* the candles, plus the ring */
+    cui_destroy(ui);
+}
+
 static void test_candles(void) {
     cui_ctx *ui = new_ctx();
     enum { N = 100000 };
@@ -13281,6 +13302,7 @@ int main(void) {
     test_dials();
     test_candles();
     test_disabled_candlestick_wheel();
+    test_candlestick_focus_ring();
     test_month();
     test_tour();
     test_photo();
