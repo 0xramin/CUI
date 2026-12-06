@@ -12957,6 +12957,32 @@ static void test_click_on_press(void) {
     run(ui, build_click_on_press, &c, 1);
 
     cui_destroy(ui);
+
+    /* A kanban card can start a drag: dragging it is not a click, a click lands on release */
+    ui = new_ctx();
+    cui_set_viewport(ui, 900, 800, 1);
+    cui_set_click_on_press(ui, true);
+    plan_ctx a;
+    memset(&a, 0, sizeof a);
+    a.cols[0][0] = 1; a.cols[0][1] = 2; a.len[0] = 2;
+    a.cols[1][0] = 4; a.len[1] = 1;
+    run(ui, build_plan, &a, 3);
+    cui_rect k1 = rect_of(ui, a.card_ids[1]), k4 = rect_of(ui, a.card_ids[4]);
+    drag2(ui, build_plan, &a, k1.x + 40, k1.y + 20, k4.x + 60, k4.y + k4.h + 20, 8);
+    CHECK(a.moved && a.mv.card == 1 && !a.clicked);
+    kb_move(&a);
+    a.moved = false;
+    run(ui, build_plan, &a, 2);
+    cui_rect k2 = rect_of(ui, a.card_ids[2]);
+    cui_input_mouse_move(ui, k2.x + 30, k2.y + 20);
+    run(ui, build_plan, &a, 1);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+    run(ui, build_plan, &a, 1);
+    CHECK(!a.clicked);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+    run(ui, build_plan, &a, 1);
+    CHECK(a.clicked && !a.moved);
+    cui_destroy(ui);
 }
 
 /** Share one software renderer across the test contexts and return a failing

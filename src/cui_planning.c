@@ -170,7 +170,10 @@ bool cui_kanban_card_begin(cui_ctx *ui, int card_id) {
     if (!b) { cui__open(ui, cui__node_new(ui, 0)); cui_push_id_int(ui, card_id); return false; }
     cui__kb_state *st = b->st;
     cui_id kid = cui__hash(&card_id, sizeof card_id, b->id ^ 0xCA2Du);
+    /* a press may start a drag, so the card reports its click on release even with click-on-press */
+    cui_push_click_on_press(ui, false);
     cui_interact r = cui__interact(ui, kid, CUI_IF_FOCUSABLE);
+    cui_pop_click_on_press(ui);
     cui_rect kr = cui__prev_rect(ui, kid);   /* the layout slot, without the shift */
     bool dragged = st->drag_card == card_id;
     cui__kb_card_state *cs = cui_state(ui, kid ^ 0x51u, sizeof *cs);
