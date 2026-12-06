@@ -209,6 +209,7 @@ typedef struct cui_draw_list {
     uint32_t *idx; int idx_count, idx_cap;
     cui_draw_cmd *cmd; int cmd_count, cmd_cap;
     cui_rect clip_stack[64]; int clip_depth;
+    int clip_overflow;   /* pushes past the stack's capacity: their pops must not pop a parent */
     cui_xform xform_stack[32]; int xform_depth;
     cui_texture cur_tex;
 } cui_draw_list;

@@ -538,6 +538,57 @@ static void test_clipboard_api(void) {
     cui_destroy(bare);
 }
 
+/* The clip of the command that holds a fill of this color. */
+static cui_rect clip_of_fill(const cui_draw_data *dd, cui_color c) {
+    for (int k = 0; k < dd->command_count; k++) {
+        const cui_draw_cmd *cmd = &dd->commands[k];
+        for (uint32_t i = 0; i < cmd->index_count; i++) {
+            cui_color v = dd->vertices[dd->indices[cmd->index_offset + i]].color;
+            if (v.r == c.r && v.g == c.g && v.b == c.b && v.a == c.a) return cmd->clip;
+        }
+    }
+    return (cui_rect){ -1, -1, -1, -1 };
+}
+static bool rect_is(cui_rect r, float x, float y, float w, float h) { return r.x == x && r.y == y && r.w == w && r.h == h; }
+
+/* A push past the clip stack's capacity is dropped, and its matching pop must not then pop
+ * the parent: balanced pushes and pops keep drawing inside every ancestor (issue #184). */
+static void test_clip_stack_overflow(void) {
+    printf("clip stack: an overflowing push and its pop keep the parent clip\n");
+    cui_ctx *ui = cui_create(&(cui_ctx_desc){ .renderer = cui_sw_iface(g_sw) });
+    cui_set_viewport(ui, 100, 100, 1);
+    cui_color inside = CUI_RGB(0xff0000), after = CUI_RGB(0x00ff00), outside = CUI_RGB(0x0000ff);
+    cui_begin_frame(ui, 0);
+    for (int i = 0; i < 62; i++) cui_push_clip(ui, (cui_rect){ 0, 0, 100, 100 });
+    cui_push_clip(ui, (cui_rect){ 10, 10, 20, 20 });      /* the 64th entry fills the stack */
+    cui_push_clip(ui, (cui_rect){ 15, 15, 10, 10 });      /* dropped */
+    cui_push_clip(ui, (cui_rect){ 0, 0, 100, 100 });      /* dropped */
+    cui_draw_rect(ui, (cui_rect){ 0, 0, 100, 100 }, CUI_CORNERS(0), inside);
+    cui_pop_clip(ui);
+    cui_pop_clip(ui);
+    cui_draw_rect(ui, (cui_rect){ 0, 0, 100, 100 }, CUI_CORNERS(0), after);
+    for (int i = 0; i < 63; i++) cui_pop_clip(ui);
+    cui_pop_clip(ui);                                       /* one too many: the viewport stays */
+    cui_draw_rect(ui, (cui_rect){ 0, 0, 100, 100 }, CUI_CORNERS(0), outside);
+    cui_end_frame(ui);
+    const cui_draw_data *dd = cui_get_draw_data(ui);
+    CHECK(rect_is(clip_of_fill(dd, inside), 10, 10, 20, 20));
+    CHECK(rect_is(clip_of_fill(dd, after), 10, 10, 20, 20));
+    CHECK(rect_is(clip_of_fill(dd, outside), 0, 0, 100, 100));
+    /* a frame left with pushes past the capacity does not carry them into the next one */
+    cui_begin_frame(ui, 0);
+    for (int i = 0; i < 70; i++) cui_push_clip(ui, (cui_rect){ 10, 10, 20, 20 });
+    cui_end_frame(ui);
+    cui_begin_frame(ui, 0);
+    cui_push_clip(ui, (cui_rect){ 10, 10, 20, 20 });
+    cui_pop_clip(ui);
+    cui_pop_clip(ui);
+    cui_draw_rect(ui, (cui_rect){ 0, 0, 100, 100 }, CUI_CORNERS(0), outside);
+    cui_end_frame(ui);
+    CHECK(rect_is(clip_of_fill(cui_get_draw_data(ui), outside), 0, 0, 100, 100));
+    cui_destroy(ui);
+}
+
 /* Nav items: the group's highlight follows the selected item, and goes away
  * when no item of the group is selected (issue #35). */
 typedef struct { int sel; bool click; cui_id item[3]; } nav_ctx;
@@ -13006,6 +13057,7 @@ int main(void) {
     test_copy_button_focus();
     test_nav_highlight();
     test_clipboard_api();
+    test_clip_stack_overflow();
     test_clock_step_bound();
     test_toggles_and_slider();
     test_text_input();
