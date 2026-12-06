@@ -1141,6 +1141,7 @@ typedef struct cui_table_opts {
     bool striped;
     bool compact;              /* rows at least 36 points tall instead of 44 */
     bool selectable;           /* rows take keyboard focus and show the hand cursor (pass the chosen row's state to `cui_table_row`) */
+    bool plain;                /* no surface, border or rounded corners: the table sits on what you draw behind it */
 } cui_table_opts;
 CUI_API bool cui_table_begin_ex(cui_ctx *ui, const char *id, const cui_table_column *columns, int column_count, const cui_table_opts *opts);
 /* Begin a row. Returns true when the row is clicked. */
@@ -1803,6 +1804,7 @@ typedef struct cui_json_opts {
     int expand_depth;          /* levels of the tree that start open, default 2 */
     float max_height;          /* points; taller content scrolls. 0 shows everything */
     int max_nodes;             /* the most values a document may hold before it shows as too large, default 4096 */
+    bool plain;                /* no background, border or rounded corners: the tree sits on what you draw behind it */
 } cui_json_opts;
 CUI_API bool cui_json_view_ex(cui_ctx *ui, const char *id, const char *json, const cui_json_opts *opts);
 /* The node a click selected in the JSON viewer, NULL until one is. Its path is dotted keys with
@@ -4923,7 +4925,13 @@ typedef struct cui_coverage_file {
     int functions;                   /* functions in the file */
     int functions_hit;               /* functions the tests called */
 } cui_coverage_file;
-typedef struct cui_coverage_opts { int _; cui_size width; float height; float low, high; /* percent; default 50 and 80 */ } cui_coverage_opts;
+typedef struct cui_coverage_opts {
+    int _;
+    cui_size width;
+    float height;
+    float low, high;           /* percent; default 50 and 80 */
+    bool plain;                /* no surface, border or rounded corners: the tree sits on what you draw behind it */
+} cui_coverage_opts;
 typedef struct cui_coverage_result {
     int activated;             /* file opened this frame (Enter or a double-click), or -1 */
     float lines;               /* percent of all lines covered */

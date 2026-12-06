@@ -1692,6 +1692,26 @@ static void build_cv(cui_ctx *ui, void *u) {
     c->r = cui_coverage(ui, "cov", cv2_files, 4);
     if (c->r.activated >= 0) c->activated = c->r.activated;
 }
+static void build_plain_cv(cui_ctx *ui, void *u) {
+    cui_column(ui, .width = CUI_FILL, .bg = PLAIN_BACKDROP) cui_coverage(ui, "cov", cv2_files, 4, .plain = *(bool *)u);
+}
+
+/** `plain` leaves out the coverage tree's own fill and border; its header band stays. */
+static void test_coverage_plain(void) {
+    printf("coverage: plain leaves out the background\n");
+    for (int k = 0; k < 2; k++) {
+        bool plain = k != 0;
+        cui_ctx *ui = new_ctx(900, 600);
+        cui_input_mouse_leave(ui);
+        run(ui, build_plain_cv, &plain, 3);
+        cui_rect r = cui_get_rect(ui, cui_make_id(ui, "cov"));
+        CHECK(r.w > 800 && r.h > 200);
+        CHECK_EQ(backdrop_points(ui, r), plain ? 2 : 0);
+        CHECK(!shows_backdrop(ui, r.x + 4, r.y + 10));   /* the header band */
+        cui_destroy(ui);
+    }
+}
+
 static void test_coverage(void) {
     printf("coverage: totals, folders, sort, fold, activate a file\n");
     cv_ctx c;
@@ -1968,6 +1988,7 @@ int main(void) {
     test_histogram_far_time();
     test_histogram_disable();
     test_coverage();
+    test_coverage_plain();
     test_blame();
     test_blame_no_commits();
     test_flags();

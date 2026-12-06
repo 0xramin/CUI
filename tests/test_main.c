@@ -3326,6 +3326,40 @@ static void build_table_focus(cui_ctx *ui, void *user) {
 }
 
 /** The focused header and row each draw a ring at their own bounds. */
+typedef struct { bool plain; } plain_data_ctx;
+static void build_plain_data(cui_ctx *ui, void *user) {
+    plain_data_ctx *c = user;
+    static const cui_table_column cols[] = { { "Name" }, { "Size", CUI_PX(80), CUI_TEXT_RIGHT } };
+    cui_column(ui, .pad = 20, .gap = 20, .width = CUI_FILL, .height = CUI_FILL, .bg = PLAIN_BACKDROP) {
+        cui_table(ui, "files", cols, 2, .plain = c->plain) {
+            for (int i = 0; i < 3; i++) {
+                cui_table_row(ui, false);
+                cui_table_cell_text(ui, "notes.md");
+                cui_table_cell_text(ui, "2 KB");
+            }
+        }
+        cui_json_view(ui, "json", "{\"name\": \"cui\", \"tags\": [1, 2, 3], \"ok\": true}", .plain = c->plain);
+    }
+}
+
+/** `plain` leaves out the table's and the JSON viewer's own fill and border; the table's
+ * header band stays. */
+static void test_data_plain(void) {
+    printf("table, JSON viewer: plain leaves out the background\n");
+    for (int plain = 0; plain < 2; plain++) {
+        cui_ctx *ui = new_ctx();
+        cui_input_mouse_leave(ui);
+        plain_data_ctx c = { plain != 0 };
+        run(ui, build_plain_data, &c, 3);
+        cui_rect t = cui_get_rect(ui, cui_make_id(ui, "files")), j = cui_get_rect(ui, cui_make_id(ui, "json"));
+        CHECK(t.w > 700 && t.h > 150 && j.w > 700 && j.h > 60);
+        CHECK(backdrop_points(ui, t) == (plain ? 2 : 0));
+        CHECK(!shows_backdrop(ui, t.x + 4, t.y + 10));   /* the header band */
+        CHECK(backdrop_points(ui, j) == (plain ? 2 : 0));
+        cui_destroy(ui);
+    }
+}
+
 static void test_table_focus(void) {
     printf("table: visible keyboard focus on header and row\n");
     enum { width = 300, height = 124, stride = width * 4 };
@@ -13203,6 +13237,7 @@ int main(void) {
     test_data_grid_home_range();
     test_table_focus();
     test_table_reveal_row();
+    test_data_plain();
     test_sort_descending_first();
     test_filter_handoff();
     test_tree_table();
