@@ -826,7 +826,9 @@ static void cui__compute_hot(cui_ctx *ui) {
     /* the wheel goes to the innermost scroll area that can move that way, so a
      * sideways strip (tabs, a board) inside a page does not swallow the page scroll */
     bool shift = (ui->mods & CUI_MOD_SHIFT) != 0;
-    bool want_x = ui->scroll_dx != 0 || (shift && ui->scroll_dy != 0);
+    /* by the larger axis: a trackpad's vertical swipe drifts a little sideways, and that drift
+     * must not hand the swipe to a code block or other sideways strip under the pointer */
+    bool want_x = (ui->scroll_dx != 0 && fabsf(ui->scroll_dx) >= fabsf(ui->scroll_dy)) || (shift && ui->scroll_dy != 0);
     bool want_y = ui->scroll_dy != 0 && !want_x;
     uint32_t wheel = !shift && ui->scroll_dy != 0
         ? (ui->scroll_dy > 0 ? CUI_HIT_WHEEL_UP : CUI_HIT_WHEEL_DOWN) : 0;

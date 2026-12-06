@@ -1565,6 +1565,40 @@ static void test_nested_textarea_mixed_wheel(void) {
     cui_destroy(ui);
 }
 
+static void build_code_in_page(cui_ctx *ui, void *user) {
+    cui_id *code = user;
+    cui_scroll(ui, .id = "page", .height = CUI_PX(200), .width = CUI_PX(320)) {
+        cui_code_block(ui, "sample", "int main(void) {\n    return printf(\"a line wider than the block, so it scrolls sideways\\n\");\n}\n", .lang = "c");
+        *code = cui_last_id(ui);
+        cui_box(ui, .height = CUI_PX(600)) {}
+    }
+}
+
+/* A trackpad's vertical swipe drifts a little sideways. Over a code block, which scrolls
+ * sideways, the swipe still scrolls the page; a swipe that is mostly sideways scrolls the
+ * code (issue #185). */
+static void test_code_block_wheel_drift(void) {
+    printf("code block: a vertical swipe with sideways drift scrolls the page\n");
+    cui_ctx *ui = new_ctx();
+    cui_id code = 0;
+    run(ui, build_code_in_page, &code, 2);
+    cui_rect before = rect_of(ui, code);
+    cui_input_mouse_move(ui, before.x + before.w / 2, before.y + before.h / 2);
+    run(ui, build_code_in_page, &code, 1);
+    cui_input_scroll(ui, 0.1f, -0.5f);
+    run(ui, build_code_in_page, &code, 2);
+    cui_rect after = rect_of(ui, code);
+    CHECK_NEAR(after.y, before.y - 22, 0.5);
+    CHECK_NEAR(after.x, before.x, 0.01);
+    uint32_t still = frame_hash(ui);
+    cui_input_mouse_move(ui, after.x + after.w / 2, after.y + after.h / 2);
+    cui_input_scroll(ui, -1, 0.1f);
+    run(ui, build_code_in_page, &code, 2);
+    CHECK_NEAR(rect_of(ui, code).y, after.y, 0.01);
+    CHECK(frame_hash(ui) != still);   /* the code moved sideways instead */
+    cui_destroy(ui);
+}
+
 /* rows of different heights in a 200 point list; row 9 is taller than the list */
 typedef struct { cui_id row[12], stray; int reveal; bool before; } reveal_ctx;
 static float reveal_row_h(int i) { return i == 9 ? 260.0f : 30.0f + (float)(i % 3) * 12.0f; }
@@ -13076,6 +13110,7 @@ int main(void) {
     test_focus_scope_canvas();
     test_nested_focus();
     test_nested_textarea_mixed_wheel();
+    test_code_block_wheel_drift();
     test_canvas_rail_wheel();
     test_number_edit_commit();
     test_searchable_select_reopen();
