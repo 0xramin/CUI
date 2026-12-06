@@ -57,6 +57,27 @@ static void key(cui_ctx *ui, build_fn fn, void *u, cui_key k, int mods) {
 }
 static void type(cui_ctx *ui, build_fn fn, void *u, const char *s) { cui_input_text(ui, s); run(ui, fn, u, 1); }
 
+/* `plain` components leave out their own fill and border. The tests draw this backdrop,
+ * which no theme uses, behind them and look for it where the container would cover it. */
+#define PLAIN_BACKDROP CUI_RGB(0xC81EA0)
+
+/** Render a 900 by 600 frame and say whether the pixel at (x, y) is the plain backdrop. */
+static bool shows_backdrop(cui_ctx *ui, float x, float y) {
+    enum { width = 900, height = 600, stride = width * 4 };
+    static unsigned char px[height * stride];
+    cui_sw_render(g_sw, cui_get_draw_data(ui), px, width, height, stride, CUI_SW_RGBA);
+    const unsigned char *p = &px[(int)y * stride + 4 * (int)x];
+    cui_color c = PLAIN_BACKDROP;
+    return p[0] == c.r && p[1] == c.g && p[2] == c.b;
+}
+
+/** Of the left edge's middle (where a border is) and a point 4 in from it (where only the
+ * fill is), how many show the backdrop: 0 with the container, 2 without it. */
+static int backdrop_points(cui_ctx *ui, cui_rect r) {
+    float y = r.y + r.h / 2;
+    return shows_backdrop(ui, r.x, y) + shows_backdrop(ui, r.x + 4, y);
+}
+
 /* moves the pointer over `r` until *hovered reads `want`; false when it never does */
 static bool find(cui_ctx *ui, build_fn fn, void *u, cui_rect r, const int *hovered, int want, float *x, float *y) {
     for (float yy = r.y + 3; yy < r.y + r.h; yy += 6)
@@ -573,6 +594,29 @@ static void test_hosted_graph_anchor(void) {
     }
     cui_destroy(ui);
 }
+static void build_plain_graph(cui_ctx *ui, void *u) {
+    static const cui_graph_node nodes[] = { { "app" }, { "ui", "libcui" } };
+    static const cui_graph_edge edges[] = { { 0, 1 } };
+    cui_column(ui, .width = CUI_FILL, .bg = PLAIN_BACKDROP) cui_graph_view(ui, "deps", nodes, 2, edges, 1, .height = 300, .plain = *(bool *)u);
+}
+
+/** `plain` leaves out the graph's fill and border but keeps its keyboard focus ring. */
+static void test_graph_plain(void) {
+    printf("dependency graph: plain leaves out the background and keeps the focus ring\n");
+    for (int k = 0; k < 2; k++) {
+        bool plain = k != 0;
+        cui_ctx *ui = new_ctx(900, 600);
+        run(ui, build_plain_graph, &plain, 4);
+        cui_rect r = cui_get_rect(ui, cui_make_id(ui, "deps"));
+        CHECK(r.w > 800 && r.h == 300);
+        CHECK_EQ(backdrop_points(ui, r), plain ? 2 : 0);
+        key(ui, build_plain_graph, &plain, CUI_KEY_TAB, 0);
+        run(ui, build_plain_graph, &plain, 2);
+        CHECK(!shows_backdrop(ui, r.x - 2, r.y + r.h / 2));   /* the ring, outside the edge */
+        cui_destroy(ui);
+    }
+}
+
 static void test_graph(void) {
     printf("dependency graph: every node reachable, click, keys, cycles, bad edges, top down, 400 nodes\n");
     static const cui_graph_node nodes[] = { { "app" }, { "ui", "libcui" }, { "net" }, { "tls" }, { "zlib" }, { "platform" } };
@@ -1903,6 +1947,7 @@ int main(void) {
     test_keymap();
     test_commits();
     test_graph();
+    test_graph_plain();
     test_hosted_graph_anchor();
     test_waterfall();
     test_trace();

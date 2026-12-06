@@ -3281,6 +3281,7 @@ typedef struct cui_node_editor_opts {
     float min_zoom, max_zoom;  /* default 0.25 .. 2 */
     bool no_grid;
     bool minimap;              /* an overview of the graph in the bottom right corner; click it to move there */
+    bool plain;                /* no background or border: the canvas sits on what you draw behind it */
 } cui_node_editor_opts;
 CUI_API bool cui_node_editor_begin_ex(cui_ctx *ui, const char *id, cui_node_view *view, const cui_node_editor_opts *opts);
 CUI_API void cui_node_editor_end(cui_ctx *ui);
@@ -4643,6 +4644,7 @@ typedef struct cui_graph_opts {
     float height;
     bool top_down;             /* layers stack from top to bottom instead of running side by side */
     int *selected;             /* the selected node or -1, kept by you; `NULL` keeps it in the component */
+    bool plain;                /* no background or border: the graph sits on what you draw behind it */
 } cui_graph_opts;
 typedef struct cui_graph_result {
     int clicked;               /* node clicked this frame, or -1 */

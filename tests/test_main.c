@@ -51,6 +51,27 @@ static void click_at(cui_ctx *ui, build_fn fn, void *user, float x, float y) {
 
 static cui_vec2 center(cui_rect r) { cui_vec2 c = { r.x + r.w / 2, r.y + r.h / 2 }; return c; }
 
+/* `plain` components leave out their own fill and border. The tests draw this backdrop,
+ * which no theme uses, behind them and look for it where the container would cover it. */
+#define PLAIN_BACKDROP CUI_RGB(0xC81EA0)
+
+/** Render the 800 by 600 frame and say whether the pixel at (x, y) is the plain backdrop. */
+static bool shows_backdrop(cui_ctx *ui, float x, float y) {
+    enum { width = 800, height = 600, stride = width * 4 };
+    static unsigned char px[height * stride];
+    cui_sw_render(g_sw, cui_get_draw_data(ui), px, width, height, stride, CUI_SW_RGBA);
+    const unsigned char *p = &px[(int)y * stride + 4 * (int)x];
+    cui_color c = PLAIN_BACKDROP;
+    return p[0] == c.r && p[1] == c.g && p[2] == c.b;
+}
+
+/** Of the left edge's middle (where a border is) and a point 4 in from it (where only the
+ * fill is), how many show the backdrop: 0 with the container, 2 without it. */
+static int backdrop_points(cui_ctx *ui, cui_rect r) {
+    float y = r.y + r.h / 2;
+    return shows_backdrop(ui, r.x, y) + shows_backdrop(ui, r.x + 4, y);
+}
+
 /* ------------------------------------------------------------------------ */
 
 static void test_color(void) {
@@ -6828,6 +6849,33 @@ static void test_node_editor_marquee_edge(void) {
     cui_destroy(ui);
 }
 
+typedef struct { bool plain; cui_node_view view; } plain_editor_ctx;
+static void build_plain_editor(cui_ctx *ui, void *user) {
+    plain_editor_ctx *c = user;
+    cui_column(ui, .pad = 20, .width = CUI_FILL, .height = CUI_FILL, .bg = PLAIN_BACKDROP) {
+        if (cui_node_editor_begin(ui, "canvas", &c->view, .height = CUI_PX(300), .no_grid = true, .plain = c->plain)) cui_node_editor_end(ui);
+    }
+}
+
+/** `plain` leaves out the canvas's fill and border but keeps its keyboard focus ring. */
+static void test_node_editor_plain(void) {
+    printf("node editor: plain leaves out the background and keeps the focus ring\n");
+    for (int plain = 0; plain < 2; plain++) {
+        cui_ctx *ui = new_ctx();
+        plain_editor_ctx c;
+        memset(&c, 0, sizeof c);
+        c.plain = plain != 0;
+        run(ui, build_plain_editor, &c, 3);
+        cui_rect r = cui_get_rect(ui, cui_make_id(ui, "canvas"));
+        CHECK(r.w > 700 && r.h == 300);
+        CHECK(backdrop_points(ui, r) == (plain ? 2 : 0));
+        cui_input_key(ui, CUI_KEY_TAB, true, 0); cui_input_key(ui, CUI_KEY_TAB, false, 0);
+        run(ui, build_plain_editor, &c, 2);
+        CHECK(!shows_backdrop(ui, r.x + 2, r.y + r.h / 2));   /* the ring, 1 in from the edge and 2 wide */
+        cui_destroy(ui);
+    }
+}
+
 static void test_node_editor(void) {
     printf("node editor: select, drag, links, detach, zoom, hosted controls, delete, marquee\n");
     cui_ctx *ui = new_ctx();
@@ -13187,6 +13235,7 @@ int main(void) {
     test_planning_drag_interrupted();
     test_node_editor();
     test_node_editor_marquee_edge();
+    test_node_editor_plain();
     test_disabled_node_editor_wheel();
     test_board();
     test_board_modes();
