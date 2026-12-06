@@ -167,10 +167,12 @@ Scopes nest and override in both directions (`true` inside `false` as well as `f
 
 Details and edge cases:
 
-- **No double-firing.** Once a press triggers an action, releasing the mouse button does not trigger a second click — even if the action itself flips `cui_set_click_on_press` or swaps the button in place (such as a Start/Stop toggle or a two-step `cui_confirm_button`).
-- **Drag-capable controls stay on release.** Controls that combine dragging and clicking (`cui_scrub`, `cui_slider`, `cui_swipe_item`, canvases, node/timeline editors) ignore click-on-press so dragging and clicking stay distinct.
+- **No double-firing.** Once a press triggers an action, releasing the mouse button does not trigger a second click, even if the action itself flips `cui_set_click_on_press` or swaps the button in place (such as a Start/Stop toggle or a two-step `cui_confirm_button`).
+- **Drag-capable controls stay on release.** Controls that combine dragging and clicking (`cui_scrub`, `cui_slider`, swipe rows, kanban cards, canvases, node and timeline editors) ignore click-on-press so dragging and clicking stay distinct.
 - **Popups and modals.** Menu triggers open their popup on press without closing it in the same frame. Clicking a modal or command-palette scrim follows `cui_is_click_on_press(ui)`, while grabbing a resizable dialog's border still takes precedence and does not close the dialog.
 - **Controls that always act on press.** Right-clicks and context menus, menu-bar triggers, document-tab selection and middle-click close always act on press regardless of this setting. Keyboard activation (Enter and Space) is unchanged.
+
+Keep release as the default for most of an app. Acting on release lets someone who pressed the wrong control slide off it and let go, and accessibility guidelines ask for exactly that (WCAG 2.5.2, Pointer Cancellation): an action on press is fine when it can be undone or when acting on press is the point, such as a transport button, a pad or a piano key. Turn click-on-press on for those controls with a scope rather than for the whole context, and leave anything destructive or hard to undo on release.
 
 ## Your own shortcuts and input
 
