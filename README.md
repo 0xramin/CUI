@@ -329,6 +329,14 @@ People have written bindings for other languages. Each lives in its own reposito
 
 To write one, [The API as JSON](docs/api-json.md) describes every function, struct and enum in a form a generator can read. Open an issue to have yours listed.
 
+## Community tools
+
+Tools built for CUI live in their own repositories and are maintained by their authors, not by this project:
+
+- **VS Code:** [CUI Visual Designer](https://marketplace.visualstudio.com/items?itemName=Urquelle.cui-visual-designer) ([source](https://github.com/Urquelle/cui-visual-designer)), a visual UI designer with drag and drop, a live WebAssembly preview and C99 code generation.
+
+Open an issue to have yours listed.
+
 ## Limitations
 
 - **No screen reader support.** There is no accessibility tree yet. This rules CUI out for apps that must be accessible to blind users.
