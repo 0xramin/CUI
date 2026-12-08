@@ -4951,6 +4951,30 @@ static void test_dialog_returns_focus(void) {
     cui_destroy(ui);
 }
 
+/** A host that draws only while cui_needs_redraw asks shows the opener's ring once the dialog
+ * has closed. With reduced motion the dialog leaves at once and asks for no frame of its own. */
+static void test_dialog_return_focus_redraws(void) {
+    printf("overlays: the focus returned by a closing dialog is drawn without more input\n");
+    enum { width = 800, height = 600 };
+    cui_ctx *ui = new_ctx();
+    return_focus_ctx t = { 0 };
+    return_focus_open(ui, &t);
+    cui_input_key(ui, CUI_KEY_ESCAPE, true, 0);
+    cui_input_key(ui, CUI_KEY_ESCAPE, false, 0);
+    for (int i = 0; i < 30 && cui_needs_redraw(ui); i++) run(ui, build_return_focus, &t, 1);
+    CHECK(!t.open && cui_focus_visible(ui, t.opener) && !cui_needs_redraw(ui));
+    unsigned char *shown = malloc((size_t)width * height * 4), *next = malloc((size_t)width * height * 4);
+    if (shown && next) {
+        cui_sw_render(g_sw, cui_get_draw_data(ui), shown, width, height, width * 4, CUI_SW_RGBA);
+        run(ui, build_return_focus, &t, 1);
+        cui_sw_render(g_sw, cui_get_draw_data(ui), next, width, height, width * 4, CUI_SW_RGBA);
+        CHECK(memcmp(shown, next, (size_t)width * height * 4) == 0);   /* the ring was already on screen */
+    }
+    free(shown);
+    free(next);
+    cui_destroy(ui);
+}
+
 typedef struct { bool first, second, second_built_first; int page_presses; cui_id page, next; cui_rect page_rect, next_rect; } dialog_handoff_ctx;
 static void build_dialog_handoff_second(cui_ctx *ui, dialog_handoff_ctx *t) {
     cui_dialog(ui, "Second", &t->second) { cui_text(ui, "Step two"); }
@@ -13802,6 +13826,7 @@ int main(void) {
     test_focus_id();
     test_focus_trap();
     test_dialog_returns_focus();
+    test_dialog_return_focus_redraws();
     test_dialog_handoff_keeps_focus();
     test_dialog_nested_returns_focus();
     test_modal_popup_focus_trap();

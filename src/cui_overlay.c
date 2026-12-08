@@ -722,6 +722,9 @@ static void cui__modal_return_focus(cui_ctx *ui, cui_id modal, cui_id opener) {
     if (at < 0) return;
     cui_id above = ui->modal.id ? ui->modal.id : (ui->prev_modal.id != modal ? ui->prev_modal.id : 0);
     if (above && !cui__layer_in_modal(ui, ui->prev_focus_order[at].layer, above)) return;
+    /* the opener was most likely built before this, without its ring: draw once more, since
+     * with reduced motion no exit animation asks for that frame */
+    if (ui->focus != opener) cui_request_redraw(ui);
     ui->focus = opener;
 }
 
