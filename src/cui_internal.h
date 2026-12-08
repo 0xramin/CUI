@@ -574,6 +574,7 @@ struct cui_ctx {
     int auto_counter[CUI_ID_STACK];
     int disabled_depth;
     bool disabled_stack[32]; int disabled_n;
+    int disabled_overflow;   /* pushes past the stack: their pops must not pop a parent */
     bool click_on_press;
     bool click_on_press_stack[32]; int click_on_press_n;
     int click_on_press_overflow;   /* skipped scopes still need matching pops */

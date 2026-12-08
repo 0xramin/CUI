@@ -144,7 +144,7 @@ cui_disabled_scope(ui, !signed_in) {
 }
 ```
 
-Most components also take `.disabled = true` for one control.
+Most components also take `.disabled = true` for one control. Disabled scopes nest 32 deep; one past that keeps the state of the scope around it, and its end still matches it.
 
 ## Clicking on press vs. release
 

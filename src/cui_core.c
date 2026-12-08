@@ -505,11 +505,14 @@ bool cui_last_hovered(cui_ctx *ui) { return ui->last_id && ui->hot == ui->last_i
 
 bool cui_is_disabled(cui_ctx *ui) { return ui->disabled_depth > 0; }
 void cui_push_disabled(cui_ctx *ui, bool d) {
-    if (ui->disabled_n < 32) ui->disabled_stack[ui->disabled_n++] = d;
-    if (d) ui->disabled_depth++;
+    if (ui->disabled_n < CUI_COUNTOF(ui->disabled_stack)) {
+        ui->disabled_stack[ui->disabled_n++] = d;
+        if (d) ui->disabled_depth++;
+    } else ui->disabled_overflow++;   /* the scope around it holds until the matching pop */
 }
 void cui_pop_disabled(cui_ctx *ui) {
-    if (ui->disabled_n > 0 && ui->disabled_stack[--ui->disabled_n]) ui->disabled_depth--;
+    if (ui->disabled_overflow > 0) ui->disabled_overflow--;
+    else if (ui->disabled_n > 0 && ui->disabled_stack[--ui->disabled_n]) ui->disabled_depth--;
 }
 void cui_set_click_on_press(cui_ctx *ui, bool enabled) { ui->click_on_press = enabled; }
 bool cui_is_click_on_press(cui_ctx *ui) {
@@ -1174,6 +1177,7 @@ void cui_begin_frame(cui_ctx *ui, float dt) {
     ui->auto_counter[0] = 0;
     ui->disabled_depth = 0;
     ui->disabled_n = 0;
+    ui->disabled_overflow = 0;
     ui->click_on_press_n = 0;
     ui->click_on_press_overflow = 0;
     ui->layer_depth = 0;

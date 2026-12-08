@@ -616,6 +616,9 @@ CUI_API cui_rect cui_last_rect(cui_ctx *ui);
 CUI_API cui_rect cui_get_rect(cui_ctx *ui, cui_id id);
 CUI_API bool cui_last_hovered(cui_ctx *ui);
 CUI_API bool cui_is_disabled(cui_ctx *ui);
+/* Disable the following widgets until the matching cui_pop_disabled (or use
+ * cui_disabled_scope); inside a disabled scope everything is disabled. Up to 32
+ * scopes nest; a push past that keeps the state around it and still needs its pop. */
 CUI_API void cui_push_disabled(cui_ctx *ui, bool disabled);
 CUI_API void cui_pop_disabled(cui_ctx *ui);
 /* Trigger click actions on left mouse press instead of release (default: false).

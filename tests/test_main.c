@@ -610,6 +610,46 @@ static void test_clip_stack_overflow(void) {
     cui_destroy(ui);
 }
 
+/* The disabled stack holds 32 scopes. A push past them keeps the state of the scope around it,
+ * and its pop must not then end that scope. */
+static void test_disabled_scope_overflow(void) {
+    printf("disabled scopes: an overflowing push and its pop keep the parent's state\n");
+    cui_ctx *ui = new_ctx();
+    cui_begin_frame(ui, 0);
+    for (int i = 0; i < 31; i++) cui_push_disabled(ui, false);
+    cui_push_disabled(ui, true);                  /* the 32nd fills the stack */
+    cui_push_disabled(ui, false);                 /* past it */
+    CHECK(cui_is_disabled(ui));
+    cui_pop_disabled(ui);
+    CHECK(cui_is_disabled(ui));                   /* the pop matched the push past the stack */
+    cui_pop_disabled(ui);
+    CHECK(!cui_is_disabled(ui));
+    cui_push_disabled(ui, false);                 /* the stack is full again, all enabled */
+    cui_push_disabled(ui, true);                  /* past it: the scope around it holds */
+    cui_push_disabled(ui, true);
+    CHECK(!cui_is_disabled(ui));
+    cui_pop_disabled(ui);
+    cui_pop_disabled(ui);
+    CHECK(!cui_is_disabled(ui));
+    for (int i = 0; i < 32; i++) cui_pop_disabled(ui);
+    cui_pop_disabled(ui);                         /* one too many */
+    CHECK(!cui_is_disabled(ui));
+    cui_push_disabled(ui, true);                  /* the stack works as before */
+    CHECK(cui_is_disabled(ui));
+    cui_pop_disabled(ui);
+    CHECK(!cui_is_disabled(ui));
+    for (int i = 0; i < 40; i++) cui_push_disabled(ui, false);
+    cui_end_frame(ui);
+    /* a frame left with pushes past the stack does not carry them into the next one */
+    cui_begin_frame(ui, 0);
+    cui_push_disabled(ui, true);
+    CHECK(cui_is_disabled(ui));
+    cui_pop_disabled(ui);
+    CHECK(!cui_is_disabled(ui));
+    cui_end_frame(ui);
+    cui_destroy(ui);
+}
+
 /* Nav items: the group's highlight follows the selected item, and goes away
  * when no item of the group is selected (issue #35). */
 typedef struct { int sel; bool click; cui_id item[3]; } nav_ctx;
@@ -1985,14 +2025,14 @@ static void build_dial_scope(cui_ctx *ui, void *user) {
     cui_column(ui, .pad = 25) {
         cui_push_disabled(ui, false);
         c->chosen = cui_speed_dial(ui, "scope dial", &action, 1, .placement = CUI_PLACE_BOTTOM_START);
-        /* A full false stack cannot record the extra false push. The first
-           pop must remove the true entry if the dial kept our first one. */
+        /* If the dial kept our first push, 31 more fill the stack, and a true
+           push past it keeps the scope around it: nothing is disabled. Had the
+           dial popped our push, the true push would fit and disable. */
         if (c->chosen == 0) {
-            cui_push_disabled(ui, true);
             for (int i = 0; i < 31; i++) cui_push_disabled(ui, false);
-            for (int i = 0; i < 30; i++) cui_pop_disabled(ui);
-            cui_pop_disabled(ui);
+            cui_push_disabled(ui, true);
             c->caller_scope_intact = !cui_is_disabled(ui);
+            for (int i = 0; i < 32; i++) cui_pop_disabled(ui);
         }
         cui_pop_disabled(ui);
     }
@@ -14006,6 +14046,7 @@ int main(void) {
     test_nav_highlight();
     test_clipboard_api();
     test_clip_stack_overflow();
+    test_disabled_scope_overflow();
     test_clock_step_bound();
     test_toggles_and_slider();
     test_text_input();
