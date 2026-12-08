@@ -3517,6 +3517,217 @@ static void test_table_reveal_row(void) {
     cui_destroy(ui);
 }
 
+/* Three groups of rows under group header rows. Data rows are numbered across the groups
+ * as an app numbers them (0 to 9 in the first group, 10 to 19...); each first cell holds a
+ * box named after its row or group, after the group row's chevron. */
+typedef struct {
+    bool open[3];
+    int rows[3];                     /* rows in each group */
+    int reveal;
+    bool selectable, rtl, scrolls, disabled, cell_text;
+    int toggled[3];                  /* frames on which each group row returned true */
+    int row_clicked;                 /* the data row whose cui_table_row returned true, or -1 */
+} table_group_case;
+static void build_table_group(cui_ctx *ui, void *user) {
+    table_group_case *c = user;
+    const cui_table_column cols[] = { { "Target", CUI_PX(200), CUI_TEXT_START, false },
+                                      { "Open", CUI_FILL, CUI_TEXT_RIGHT, false } };
+    cui_column(ui, .pad = 10, .width = CUI_FILL, .direction = c->rtl ? CUI_DIRECTION_RTL : CUI_DIRECTION_INHERIT) {
+        cui_table(ui, "grp", cols, 2, .striped = true, .compact = true, .selectable = c->selectable,
+                  .height = c->scrolls ? CUI_PX(240) : (cui_size){ 0 }) {
+            int i = 0;
+            for (int g = 0; g < 3; g++) {
+                if (cui_table_group_row(ui, &c->open[g], .disabled = c->disabled && g == 1)) c->toggled[g]++;
+                if (c->cell_text) cui_table_cell_text(ui, "Ring");
+                else {
+                    cui_table_cell(ui);
+                    cui_push_id_int(ui, g);
+                    cui_box_begin(ui, &(cui_box){ .id = "group", .width = CUI_PX(40), .height = CUI_PX(20) });
+                    cui_box_end(ui);
+                    cui_pop_id(ui);
+                }
+                cui_table_cell_textf(ui, "%d", c->rows[g]);
+                for (int k = 0; k < c->rows[g]; k++, i++) {
+                    if (!c->open[g]) continue;
+                    if (cui_table_row(ui, false)) c->row_clicked = i;
+                    cui_table_cell(ui);
+                    cui_push_id_int(ui, i);
+                    cui_box_begin(ui, &(cui_box){ .id = "cell", .width = CUI_PX(40), .height = CUI_PX(20) });
+                    cui_box_end(ui);
+                    cui_pop_id(ui);
+                    cui_table_cell_text(ui, "2");
+                }
+            }
+            if (c->reveal >= 0) cui_table_reveal_row(ui, c->reveal);
+        }
+    }
+}
+static cui_rect table_group_box(cui_ctx *ui, const char *name, int i) {
+    cui_push_id(ui, "grp");
+    cui_push_id_int(ui, i);
+    cui_rect r = cui_get_rect(ui, cui_make_id(ui, name));
+    cui_pop_id(ui);
+    cui_pop_id(ui);
+    return r;
+}
+static unsigned char table_group_px[600 * 800 * 4];
+static const unsigned char *table_group_pixel(int x, int y) { return &table_group_px[(y * 800 + x) * 4]; }
+static bool table_group_inked(int x, int y) {   /* darker than the row's band around the chevron */
+    const unsigned char *p = table_group_pixel(x, y);
+    return p[0] < 200;
+}
+/* which way the chevron of group g points, from where its tip is: +1 right, -1 left, 0 down or unclear */
+static int table_group_chevron(cui_ctx *ui, int g, bool rtl) {
+    cui_sw_render(g_sw, cui_get_draw_data(ui), table_group_px, 800, 600, 800 * 4, CUI_SW_RGBA);
+    cui_rect b = table_group_box(ui, "group", g);
+    float cx = rtl ? b.x + b.w + 8 + 7 : b.x - 8 - 7, cy = b.y + b.h / 2;   /* the cell's gap, then half the 14 point chevron */
+    bool right = table_group_inked((int)(cx + 2), (int)cy), left = table_group_inked((int)(cx - 2), (int)cy);
+    return right && !left ? 1 : left && !right ? -1 : 0;
+}
+
+/** Group header rows: their own ids, no row numbers, stripes that start again, disclosure keys. */
+static void test_table_group_row(void) {
+    printf("table: group header rows\n");
+    /* numbering: cui_table_reveal_row(25) reaches the 26th data row, whatever groups come first */
+    cui_ctx *ui = new_ctx();
+    cui_input_mouse_leave(ui);
+    table_group_case c = { { true, true, true }, { 10, 10, 10 }, .reveal = -1, .scrolls = true };
+    run(ui, build_table_group, &c, 3);
+    CHECK(table_group_box(ui, "cell", 0).y < table_group_box(ui, "cell", 1).y);
+    CHECK(table_group_box(ui, "group", 1).y > table_group_box(ui, "cell", 9).y);
+    CHECK(table_group_box(ui, "group", 1).y < table_group_box(ui, "cell", 10).y);
+    cui_push_id(ui, "grp");
+    cui_rect body = cui_get_rect(ui, cui_make_id(ui, "#body"));
+    cui_pop_id(ui);
+    CHECK(!table_reveal_shown(table_group_box(ui, "cell", 25), body));
+    c.reveal = 25;
+    run(ui, build_table_group, &c, 1);
+    c.reveal = -1;
+    run(ui, build_table_group, &c, 2);
+    CHECK(table_reveal_shown(table_group_box(ui, "cell", 25), body));
+    CHECK(!table_reveal_shown(table_group_box(ui, "cell", 26), body));
+    CHECK(c.toggled[0] + c.toggled[1] + c.toggled[2] == 0);
+    cui_destroy(ui);
+
+    /* stripes: the first row of every group is the light one */
+    ui = new_ctx();
+    cui_input_mouse_leave(ui);
+    c = (table_group_case){ { true, true, true }, { 3, 2, 1 }, .reveal = -1 };
+    run(ui, build_table_group, &c, 3);
+    cui_sw_render(g_sw, cui_get_draw_data(ui), table_group_px, 800, 600, 800 * 4, CUI_SW_RGBA);
+    const unsigned char *p0 = table_group_pixel(100, (int)center(table_group_box(ui, "cell", 0)).y);
+    const unsigned char *p1 = table_group_pixel(100, (int)center(table_group_box(ui, "cell", 1)).y);
+    const unsigned char *p2 = table_group_pixel(100, (int)center(table_group_box(ui, "cell", 2)).y);
+    const unsigned char *p3 = table_group_pixel(100, (int)center(table_group_box(ui, "cell", 3)).y);
+    const unsigned char *p4 = table_group_pixel(100, (int)center(table_group_box(ui, "cell", 4)).y);
+    const unsigned char *p5 = table_group_pixel(100, (int)center(table_group_box(ui, "cell", 5)).y);
+    const unsigned char *pg = table_group_pixel(100, (int)center(table_group_box(ui, "group", 1)).y);
+    CHECK(p0[0] > p1[0]);                                       /* striped: the second row is darker */
+    CHECK(p0[0] == p2[0] && p0[0] == p3[0] && p0[0] == p5[0]);  /* each group starts light */
+    CHECK(p1[0] == p4[0]);
+    CHECK(pg[0] < p1[0]);                                       /* the group row's band is darker still */
+    cui_destroy(ui);
+
+    /* keys and clicks, in a table whose rows are not selectable: Tab reaches the group rows only */
+    ui = new_ctx();
+    cui_input_mouse_leave(ui);
+    c = (table_group_case){ { true, true, true }, { 2, 2, 2 }, .reveal = -1, .row_clicked = -1 };
+    run(ui, build_table_group, &c, 3);
+    key(ui, build_table_group, &c, CUI_KEY_TAB, 0);
+    cui_id first = cui_focused_id(ui);
+    CHECK(first != 0);
+    key(ui, build_table_group, &c, CUI_KEY_LEFT, 0);
+    CHECK(!c.open[0] && c.toggled[0] == 1);
+    key(ui, build_table_group, &c, CUI_KEY_LEFT, 0);              /* already closed */
+    CHECK(!c.open[0] && c.toggled[0] == 1);
+    key(ui, build_table_group, &c, CUI_KEY_RIGHT, 0);
+    CHECK(c.open[0] && c.toggled[0] == 2);
+    key(ui, build_table_group, &c, CUI_KEY_RIGHT, 0);             /* already open */
+    CHECK(c.open[0] && c.toggled[0] == 2);
+    key(ui, build_table_group, &c, CUI_KEY_ENTER, 0);
+    CHECK(!c.open[0] && c.toggled[0] == 3);
+    key(ui, build_table_group, &c, CUI_KEY_SPACE, 0);
+    CHECK(c.open[0] && c.toggled[0] == 4);
+    CHECK(cui_focused_id(ui) == first);
+    key(ui, build_table_group, &c, CUI_KEY_TAB, 0);               /* past the rows, to the next group */
+    CHECK(cui_focused_id(ui) != first && cui_focused_id(ui) != 0);
+    key(ui, build_table_group, &c, CUI_KEY_LEFT, 0);
+    CHECK(c.open[0] && !c.open[1] && c.toggled[1] == 1);
+    cui_vec2 g2 = center(table_group_box(ui, "group", 2));
+    click_at(ui, build_table_group, &c, g2.x + 200, g2.y);        /* anywhere on the row */
+    CHECK(!c.open[2] && c.toggled[2] == 1);
+    CHECK(c.row_clicked == -1);
+    cui_destroy(ui);
+
+    /* in a selectable table every row and group row takes focus, each with its own id */
+    ui = new_ctx();
+    cui_input_mouse_leave(ui);
+    c = (table_group_case){ { true, true, true }, { 2, 2, 2 }, .reveal = -1, .selectable = true, .row_clicked = -1 };
+    run(ui, build_table_group, &c, 3);
+    cui_id ids[9];
+    int nids = 0;
+    for (int k = 0; k < 9; k++) {
+        key(ui, build_table_group, &c, CUI_KEY_TAB, 0);
+        ids[nids++] = cui_focused_id(ui);
+    }
+    bool distinct = true;
+    for (int a = 0; a < nids; a++)
+        for (int b = a + 1; b < nids; b++) distinct = distinct && ids[a] != ids[b] && ids[a] != 0;
+    CHECK(distinct);
+    key(ui, build_table_group, &c, CUI_KEY_TAB, 0);               /* wraps to the first group row */
+    CHECK(cui_focused_id(ui) == ids[0]);
+    key(ui, build_table_group, &c, CUI_KEY_TAB, 0);               /* data row 0 */
+    key(ui, build_table_group, &c, CUI_KEY_ENTER, 0);
+    CHECK(c.row_clicked == 0 && c.open[0] && c.toggled[0] == 0);
+    cui_destroy(ui);
+
+    /* a disabled group row takes no focus and does not toggle */
+    ui = new_ctx();
+    cui_input_mouse_leave(ui);
+    c = (table_group_case){ { true, false, true }, { 2, 2, 2 }, .reveal = -1, .disabled = true };
+    run(ui, build_table_group, &c, 3);
+    cui_vec2 g1 = center(table_group_box(ui, "group", 1));
+    click_at(ui, build_table_group, &c, g1.x, g1.y);
+    CHECK(!c.open[1] && c.toggled[1] == 0);
+    key(ui, build_table_group, &c, CUI_KEY_TAB, 0);
+    first = cui_focused_id(ui);
+    key(ui, build_table_group, &c, CUI_KEY_TAB, 0);
+    key(ui, build_table_group, &c, CUI_KEY_TAB, 0);
+    CHECK(cui_focused_id(ui) == first);                           /* two group rows to visit, not three */
+    cui_destroy(ui);
+
+    /* the chevron points to the end of the line while closed, down while open, and mirrors right to left;
+     * right to left, Left opens and Right closes */
+    for (int rtl = 0; rtl < 2; rtl++) {
+        ui = new_ctx();
+        cui_input_mouse_leave(ui);
+        c = (table_group_case){ { true, false, true }, { 2, 2, 2 }, .reveal = -1, .rtl = rtl != 0 };
+        run(ui, build_table_group, &c, 3);
+        cui_rect gb0 = table_group_box(ui, "group", 0), cb0 = table_group_box(ui, "cell", 0);
+        CHECK(rtl ? gb0.x + 10 < cb0.x : gb0.x > cb0.x + 10);     /* the label sits after the chevron */
+        CHECK(table_group_chevron(ui, 1, rtl) == (rtl ? -1 : 1));
+        CHECK(table_group_chevron(ui, 0, rtl) == 0);
+        key(ui, build_table_group, &c, CUI_KEY_TAB, 0);
+        key(ui, build_table_group, &c, CUI_KEY_TAB, 0);           /* group 1 */
+        key(ui, build_table_group, &c, rtl ? CUI_KEY_RIGHT : CUI_KEY_LEFT, 0);   /* closed already */
+        CHECK(!c.open[1]);
+        key(ui, build_table_group, &c, rtl ? CUI_KEY_LEFT : CUI_KEY_RIGHT, 0);
+        CHECK(c.open[1] && c.toggled[1] == 1);
+        CHECK(table_group_chevron(ui, 1, rtl) == 0);
+        key(ui, build_table_group, &c, rtl ? CUI_KEY_RIGHT : CUI_KEY_LEFT, 0);
+        CHECK(!c.open[1] && c.toggled[1] == 2);
+        cui_destroy(ui);
+    }
+
+    /* cui_table_cell_text goes into the cell the chevron is in, and a group row with no cells is fine */
+    ui = new_ctx();
+    c = (table_group_case){ { false, false, false }, { 2, 2, 2 }, .reveal = -1, .cell_text = true };
+    run(ui, build_table_group, &c, 2);
+    cui_rect tb = cui_get_rect(ui, cui_make_id(ui, "grp"));
+    CHECK(tb.h > 38 + 3 * 36 && tb.h < 38 + 3 * 36 + 12);         /* the header and three group rows */
+    cui_destroy(ui);
+}
+
 /* a table, a data grid or a tree table whose second column sorts high to low first */
 typedef struct { int which; cui_table_sort sort; int sort_changes; cui_rect bounds; } desc_first_case;
 static void build_desc_first(cui_ctx *ui, void *user) {
@@ -13820,6 +14031,7 @@ int main(void) {
     test_data_grid_home_range();
     test_table_focus();
     test_table_reveal_row();
+    test_table_group_row();
     test_data_plain();
     test_sort_descending_first();
     test_filter_handoff();

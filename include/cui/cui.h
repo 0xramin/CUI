@@ -1157,6 +1157,20 @@ CUI_API bool cui_table_row(cui_ctx *ui, bool selected);
  * call) in view with the least movement, as cui_scroll_reveal does, from the latest layout.
  * Only a table with `height` scrolls; others, and a row not laid out yet, are left alone. */
 CUI_API void cui_table_reveal_row(cui_ctx *ui, int row);
+/* Inside a cui_table block: a group header row whose cells follow, as after
+ * cui_table_row. It draws a chevron at the start of its first cell, before the
+ * cells you add (the group's name, its totals). A click, Enter or Space toggles
+ * *open; Right opens and Left closes (the other way round right to left). It
+ * always takes keyboard focus, whatever `selectable` says, and is never drawn
+ * selected. It takes no row number, so cui_table_reveal_row counts only
+ * cui_table_row calls, and the stripes start again after it. Add the group's
+ * rows only while *open is true, sorted as you like. Returns true on the frame
+ * *open changes. */
+typedef struct cui_table_group_row_opts {
+    int _;
+    bool disabled;             /* cannot be toggled or focused; the chevron is dimmed */
+} cui_table_group_row_opts;
+CUI_API bool cui_table_group_row_ex(cui_ctx *ui, bool *open, const cui_table_group_row_opts *opts);
 /* Next cell; put any components inside, or use cui_table_cell_text. */
 CUI_API void cui_table_cell(cui_ctx *ui);
 CUI_API void cui_table_cell_text(cui_ctx *ui, const char *text);
@@ -5569,6 +5583,7 @@ CUI_API const cui_draw_data *cui_get_draw_data(cui_ctx *ui);
 #define cui_list_item(ui, title, ...)       cui_list_item_ex((ui), (title), CUI__OPTS(cui_list_item_opts, __VA_ARGS__))
 #define cui_virtual_list(ui, id, n, rh, h, first, last) CUI__SCOPE(cui_virtual_list_begin((ui), (id), (n), (rh), (h), (first), (last)), cui_virtual_list_end(ui))
 #define cui_table(ui, id, cols, ncols, ...) CUI__SCOPE_IF(cui_table_begin_ex((ui), (id), (cols), (ncols), CUI__OPTS(cui_table_opts, __VA_ARGS__)), cui_table_end(ui))
+#define cui_table_group_row(ui, open, ...)  cui_table_group_row_ex((ui), (open), CUI__OPTS(cui_table_group_row_opts, __VA_ARGS__))
 #define cui_line_chart(ui, id, s, n, ...)   cui_line_chart_ex((ui), (id), (s), (n), CUI__OPTS(cui_chart_opts, __VA_ARGS__))
 #define cui_bar_chart(ui, id, s, n, ...)    cui_bar_chart_ex((ui), (id), (s), (n), CUI__OPTS(cui_chart_opts, __VA_ARGS__))
 #define cui_donut_chart(ui, id, v, l, n, ...) cui_donut_chart_ex((ui), (id), (v), (l), (n), CUI__OPTS(cui_chart_opts, __VA_ARGS__))
