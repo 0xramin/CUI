@@ -314,7 +314,7 @@ An app carries only the components it calls, which is why `hello` is a quarter o
 | macOS 10.13+ | Cocoa (Retina, native menus, text input) | OpenGL 3.3+, layer software fallback | Apple clang |
 | Linux, BSD | X11 (XIM text input, HiDPI) | OpenGL 3.3 (GLX), XPutImage fallback | GCC, Clang |
 | Linux, Wayland | Wayland (`-DCUI_PLATFORM=wayland`) | OpenGL 3.3 or ES 3.0, software fallback | |
-| Others | SDL2, SDL3 or GLFW | OpenGL 3.3 | GCC |
+| Others | SDL2, SDL3 or GLFW | OpenGL 3.3, software fallback (SDL2, SDL3) | GCC (SDL2, GLFW) |
 | Browser | WebAssembly, plain clang ([how](docs/getting-started.md#run-in-the-browser)) | WebGL2, or software | Docs site, every push |
 | Anything | Your own | Your own (one shader) | |
 
