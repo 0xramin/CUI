@@ -700,9 +700,9 @@ static void cui__dialog_grip(cui_ctx *ui, cui__modal_state *st, cui_id id, cui_i
     st->dy = cui__clampf(st->dy, -my, my);
 }
 
-/* Where `id` is in the last frame's focus order, or -1 when it was not built. */
-static int cui__prev_focus_index(cui_ctx *ui, cui_id id) {
-    for (int i = 0; i < ui->prev_focus_count; i++) if (ui->prev_focus_order[i].id == id) return i;
+/* Where `id` is in a focus order (the last frame's or this one's so far), or -1. */
+static int cui__focus_index(const cui__focus_entry *order, int count, cui_id id) {
+    for (int i = 0; i < count; i++) if (order[i].id == id) return i;
     return -1;
 }
 
@@ -710,17 +710,20 @@ static int cui__prev_focus_index(cui_ctx *ui, cui_id id) {
  * when the modal opened, as platform dialogs do. The focus stays where it is
  * when the app or the user moved it out of the modal, and when the opener is
  * no longer built. A popover the app closes on the same frame as the modal is
- * still inside it: its button that closed both has the focus. The focus also
+ * still inside it: its button that closed both has the focus. So is a control
+ * that is no longer built, last frame or this one: the app removed it while the
+ * modal was open (a Save button replaced by a spinner). The focus also
  * stays when another modal is open and the opener is behind it, as when a
  * dialog's button closes it and opens the next one: Enter would press that
  * control through the scrim. That modal is the one built before this one in
  * this frame, or the one on top in the last frame. */
 static void cui__modal_return_focus(cui_ctx *ui, cui_id modal, cui_id opener) {
     if (ui->focus) {
-        int i = cui__prev_focus_index(ui, ui->focus);
-        if (i < 0 || !cui__layer_in_modal(ui, ui->prev_focus_order[i].layer, modal, true)) return;
+        int i = cui__focus_index(ui->prev_focus_order, ui->prev_focus_count, ui->focus);
+        if (i < 0 && cui__focus_index(ui->focus_order, ui->focus_count, ui->focus) >= 0) return;   /* new, built before the modal */
+        if (i >= 0 && !cui__layer_in_modal(ui, ui->prev_focus_order[i].layer, modal, true)) return;
     }
-    int at = opener ? cui__prev_focus_index(ui, opener) : -1;
+    int at = opener ? cui__focus_index(ui->prev_focus_order, ui->prev_focus_count, opener) : -1;
     if (at < 0) return;
     cui_id above = ui->modal.id ? ui->modal.id : (ui->prev_modal.id != modal ? ui->prev_modal.id : 0);
     if (above && !cui__layer_in_modal(ui, ui->prev_focus_order[at].layer, above, false)) return;

@@ -5010,6 +5010,41 @@ static void test_dialog_popover_close_returns_focus(void) {
     cui_destroy(ui);
 }
 
+typedef struct { bool open, saving; cui_id opener, save; } dialog_removed_focus_ctx;
+static void build_dialog_removed_focus(cui_ctx *ui, void *u) {
+    dialog_removed_focus_ctx *t = u;
+    cui_column(ui, .pad = 20) {
+        if (cui_button(ui, "Rename")) t->open = true;
+        t->opener = cui_last_id(ui);
+    }
+    cui_dialog(ui, "Rename file", &t->open, .no_close_button = true) {
+        if (t->saving) cui_text(ui, "Saving...");
+        else {
+            if (cui_button(ui, "Save")) t->saving = true;
+            t->save = cui_last_id(ui);
+        }
+    }
+}
+
+static void test_dialog_removed_focus_returns(void) {
+    printf("overlays: a dialog whose focused control was removed returns the focus on closing\n");
+    cui_ctx *ui = new_ctx();
+    dialog_removed_focus_ctx t = { 0 };
+    run(ui, build_dialog_removed_focus, &t, 2);
+    for (int i = 0; i < 4 && cui_focused_id(ui) != t.opener; i++) key(ui, build_dialog_removed_focus, &t, CUI_KEY_TAB, 0);
+    key(ui, build_dialog_removed_focus, &t, CUI_KEY_ENTER, 0);
+    run(ui, build_dialog_removed_focus, &t, 5);
+    key(ui, build_dialog_removed_focus, &t, CUI_KEY_TAB, 0);
+    CHECK(t.open && cui_focused_id(ui) == t.save);
+    key(ui, build_dialog_removed_focus, &t, CUI_KEY_ENTER, 0);   /* Save goes, its focus stays */
+    run(ui, build_dialog_removed_focus, &t, 3);
+    CHECK(t.saving && cui_focused_id(ui) == t.save);
+    t.open = false;   /* the save finished */
+    run(ui, build_dialog_removed_focus, &t, 5);
+    CHECK(cui_focus_visible(ui, t.opener));
+    cui_destroy(ui);
+}
+
 typedef struct { bool first, second, second_built_first; int page_presses; cui_id page, next; cui_rect page_rect, next_rect; } dialog_handoff_ctx;
 static void build_dialog_handoff_second(cui_ctx *ui, dialog_handoff_ctx *t) {
     cui_dialog(ui, "Second", &t->second) { cui_text(ui, "Step two"); }
@@ -13863,6 +13898,7 @@ int main(void) {
     test_dialog_returns_focus();
     test_dialog_return_focus_redraws();
     test_dialog_popover_close_returns_focus();
+    test_dialog_removed_focus_returns();
     test_dialog_handoff_keeps_focus();
     test_dialog_nested_returns_focus();
     test_modal_popup_focus_trap();
