@@ -709,13 +709,20 @@ static int cui__prev_focus_index(cui_ctx *ui, cui_id id) {
 /* On the frame a modal closes, give the focus back to the control that had it
  * when the modal opened, as platform dialogs do. The focus stays where it is
  * when the app or the user moved it out of the modal, and when the opener is
- * no longer built. */
+ * no longer built. It also stays when another modal is open and the opener is
+ * behind it, as when a dialog's button closes it and opens the next one: Enter
+ * would press that control through the scrim. That modal is the one built
+ * before this one in this frame, or the one on top in the last frame. */
 static void cui__modal_return_focus(cui_ctx *ui, cui_id modal, cui_id opener) {
     if (ui->focus) {
         int i = cui__prev_focus_index(ui, ui->focus);
         if (i < 0 || !cui__layer_in_modal(ui, ui->prev_focus_order[i].layer, modal)) return;
     }
-    if (opener && cui__prev_focus_index(ui, opener) >= 0) ui->focus = opener;
+    int at = opener ? cui__prev_focus_index(ui, opener) : -1;
+    if (at < 0) return;
+    cui_id above = ui->modal.id ? ui->modal.id : (ui->prev_modal.id != modal ? ui->prev_modal.id : 0);
+    if (above && !cui__layer_in_modal(ui, ui->prev_focus_order[at].layer, above)) return;
+    ui->focus = opener;
 }
 
 

@@ -4951,6 +4951,102 @@ static void test_dialog_returns_focus(void) {
     cui_destroy(ui);
 }
 
+typedef struct { bool first, second, second_built_first; int page_presses; cui_id page, next; cui_rect page_rect, next_rect; } dialog_handoff_ctx;
+static void build_dialog_handoff_second(cui_ctx *ui, dialog_handoff_ctx *t) {
+    cui_dialog(ui, "Second", &t->second) { cui_text(ui, "Step two"); }
+}
+static void build_dialog_handoff(cui_ctx *ui, void *u) {
+    dialog_handoff_ctx *t = u;
+    cui_column(ui, .pad = 20) {
+        if (cui_button(ui, "Start")) { t->first = true; t->page_presses++; }
+        t->page = cui_last_id(ui);
+        t->page_rect = cui_last_rect(ui);
+    }
+    if (t->second_built_first) build_dialog_handoff_second(ui, t);
+    cui_dialog(ui, "First", &t->first) {
+        if (cui_button(ui, "Next")) { t->first = false; t->second = true; }
+        t->next = cui_last_id(ui);
+        t->next_rect = cui_last_rect(ui);
+    }
+    if (!t->second_built_first) build_dialog_handoff_second(ui, t);
+}
+
+/* Presses the control with the keyboard (Tab until it has the focus, then Enter) or clicks it. */
+static void dialog_handoff_press(cui_ctx *ui, dialog_handoff_ctx *t, bool mouse, const cui_id *id, const cui_rect *r) {
+    if (mouse) {
+        cui_vec2 c = center(*r);
+        click_at(ui, build_dialog_handoff, t, c.x, c.y);
+    } else {
+        for (int i = 0; i < 4 && cui_focused_id(ui) != *id; i++) key(ui, build_dialog_handoff, t, CUI_KEY_TAB, 0);
+        CHECK(cui_focused_id(ui) == *id);
+        key(ui, build_dialog_handoff, t, CUI_KEY_ENTER, 0);
+    }
+    run(ui, build_dialog_handoff, t, 5);
+}
+
+static void test_dialog_handoff_keeps_focus(void) {
+    printf("overlays: a dialog that closes and opens the next one leaves no focus behind it\n");
+    for (int variant = 0; variant < 4; variant++) {
+        bool mouse = variant & 1;
+        cui_ctx *ui = new_ctx();
+        dialog_handoff_ctx t = { .second_built_first = (variant & 2) != 0 };
+        run(ui, build_dialog_handoff, &t, 2);
+        dialog_handoff_press(ui, &t, mouse, &t.page, &t.page_rect);
+        CHECK(t.first);
+        dialog_handoff_press(ui, &t, mouse, &t.next, &t.next_rect);
+        CHECK(!t.first && t.second);
+        /* the page's button is behind the second dialog: no focus, and Enter does not press it */
+        CHECK(cui_focused_id(ui) != t.page);
+        int presses = t.page_presses;
+        key(ui, build_dialog_handoff, &t, CUI_KEY_ENTER, 0);
+        run(ui, build_dialog_handoff, &t, 3);
+        CHECK(t.page_presses == presses && !t.first && t.second);
+        cui_destroy(ui);
+    }
+}
+
+typedef struct { bool outer, inner, inner_outside; cui_id page, more; } dialog_nested_ctx;
+static void build_dialog_nested_inner(cui_ctx *ui, dialog_nested_ctx *t) {
+    cui_dialog(ui, "Inner", &t->inner) { cui_text(ui, "Details"); }
+}
+static void build_dialog_nested(cui_ctx *ui, void *u) {
+    dialog_nested_ctx *t = u;
+    cui_column(ui, .pad = 20) {
+        if (cui_button(ui, "Settings")) t->outer = true;
+        t->page = cui_last_id(ui);
+    }
+    if (t->inner_outside) build_dialog_nested_inner(ui, t);   /* built before the dialog that opens it */
+    cui_dialog(ui, "Outer", &t->outer, .no_close_button = true) {
+        if (cui_button(ui, "More")) t->inner = true;
+        t->more = cui_last_id(ui);
+        if (!t->inner_outside) build_dialog_nested_inner(ui, t);
+    }
+}
+
+static void test_dialog_nested_returns_focus(void) {
+    printf("overlays: closing a dialog opened from a dialog returns the focus into the first\n");
+    for (int variant = 0; variant < 2; variant++) {
+        cui_ctx *ui = new_ctx();
+        dialog_nested_ctx t = { .inner_outside = variant == 1 };
+        run(ui, build_dialog_nested, &t, 2);
+        for (int i = 0; i < 4 && cui_focused_id(ui) != t.page; i++) key(ui, build_dialog_nested, &t, CUI_KEY_TAB, 0);
+        key(ui, build_dialog_nested, &t, CUI_KEY_ENTER, 0);
+        run(ui, build_dialog_nested, &t, 5);
+        key(ui, build_dialog_nested, &t, CUI_KEY_TAB, 0);
+        CHECK(t.outer && cui_focused_id(ui) == t.more);
+        key(ui, build_dialog_nested, &t, CUI_KEY_ENTER, 0);
+        run(ui, build_dialog_nested, &t, 5);
+        CHECK(t.inner);
+        key(ui, build_dialog_nested, &t, CUI_KEY_ESCAPE, 0);
+        run(ui, build_dialog_nested, &t, 5);
+        CHECK(!t.inner && t.outer && cui_focus_visible(ui, t.more));
+        key(ui, build_dialog_nested, &t, CUI_KEY_ESCAPE, 0);
+        run(ui, build_dialog_nested, &t, 5);
+        CHECK(!t.outer && cui_focus_visible(ui, t.page));
+        cui_destroy(ui);
+    }
+}
+
 typedef enum {
     POPUP_FOCUS_NONE, POPUP_FOCUS_DIALOG, POPUP_FOCUS_PARENT,
     POPUP_FOCUS_CHILD, POPUP_FOCUS_OUTSIDE
@@ -13706,6 +13802,8 @@ int main(void) {
     test_focus_id();
     test_focus_trap();
     test_dialog_returns_focus();
+    test_dialog_handoff_keeps_focus();
+    test_dialog_nested_returns_focus();
     test_modal_popup_focus_trap();
     test_popover_closes_itself();
     test_popover_opens_same_named_child();

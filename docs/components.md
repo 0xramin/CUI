@@ -438,7 +438,7 @@ cui_dialog(ui, "Edit profile", &open, .description = "Changes are visible to you
 }
 ```
 
-Tab and Shift-Tab cycle through the dialog and its open popovers, including nested popovers. When the dialog closes, the focus goes back to the control that had it when the dialog opened, unless your code or the user moved it out of the dialog, or that control is no longer built.
+Tab and Shift-Tab cycle through the dialog and its open popovers, including nested popovers. When the dialog closes, the focus goes back to the control that had it when the dialog opened, unless your code or the user moved it out of the dialog, that control is no longer built, or another dialog is open over it, as when a button closes this dialog and opens the next.
 
 Modal: the scrim blocks everything behind it. Esc, the close button or a click on the scrim close it, unless `persistent`. Options: `description`, `width` (440), `no_close_button`, `persistent`, `draggable`, `resizable`. Opens with a fade and a scale from 0.96, closes faster than it opens.
 
