@@ -650,6 +650,39 @@ static void test_disabled_scope_overflow(void) {
     cui_destroy(ui);
 }
 
+/* The ID stack holds 64 entries. A push past them is dropped, and its pop must not pop the
+ * parent's entry: the ids after it would change. */
+static void test_id_stack_overflow(void) {
+    printf("id stack: an overflowing push and its pop keep the parent's ids\n");
+    cui_ctx *ui = new_ctx();
+    cui_begin_frame(ui, 0);
+    cui_id root = cui_make_id(ui, "x");
+    for (int i = 0; i < 63; i++) cui_push_id_int(ui, i);
+    cui_id parent = cui_make_id(ui, "x");
+    cui_push_id(ui, "last");                      /* the 64th fills the stack */
+    cui_id deepest = cui_make_id(ui, "x");
+    cui_push_id(ui, "dropped");
+    cui_push_id_int(ui, 7);
+    CHECK(cui_make_id(ui, "x") == deepest);       /* ids under a dropped push use the deepest seed */
+    cui_pop_id(ui);
+    cui_pop_id(ui);
+    CHECK(cui_make_id(ui, "x") == deepest);
+    cui_pop_id(ui);
+    CHECK(cui_make_id(ui, "x") == parent);
+    for (int i = 0; i < 63; i++) cui_pop_id(ui);
+    cui_pop_id(ui);                               /* one too many */
+    CHECK(cui_make_id(ui, "x") == root);
+    for (int i = 0; i < 70; i++) cui_push_id(ui, "left open");
+    cui_end_frame(ui);
+    /* a frame left with pushes past the stack does not carry them into the next one */
+    cui_begin_frame(ui, 0);
+    cui_push_id(ui, "a");
+    cui_pop_id(ui);
+    CHECK(cui_make_id(ui, "x") == root);
+    cui_end_frame(ui);
+    cui_destroy(ui);
+}
+
 /* Nav items: the group's highlight follows the selected item, and goes away
  * when no item of the group is selected (issue #35). */
 typedef struct { int sel; bool click; cui_id item[3]; } nav_ctx;
@@ -14047,6 +14080,7 @@ int main(void) {
     test_clipboard_api();
     test_clip_stack_overflow();
     test_disabled_scope_overflow();
+    test_id_stack_overflow();
     test_clock_step_bound();
     test_toggles_and_slider();
     test_text_input();

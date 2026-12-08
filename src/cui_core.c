@@ -486,17 +486,19 @@ cui_id cui__make_id_at(cui_ctx *ui, const char *str, int depth) {
     return cui__hash_str(keep ? keep : str, cui__seed_at(ui, depth));
 }
 
-void cui_push_id(cui_ctx *ui, const char *str) {
-    cui_id id = cui_make_id(ui, str);
+/* Past the stack's capacity a push is only counted: ids keep the deepest seed until its pop. */
+static void cui__push_id_value(cui_ctx *ui, cui_id id) {
     if (ui->id_depth < CUI_ID_STACK) { ui->auto_counter[ui->id_depth] = 0; ui->id_stack[ui->id_depth++] = id; }
+    else ui->id_overflow++;
 }
 
-void cui_push_id_int(cui_ctx *ui, int v) {
-    cui_id id = cui__hash(&v, sizeof v, cui__seed(ui));
-    if (ui->id_depth < CUI_ID_STACK) { ui->auto_counter[ui->id_depth] = 0; ui->id_stack[ui->id_depth++] = id; }
-}
+void cui_push_id(cui_ctx *ui, const char *str) { cui__push_id_value(ui, cui_make_id(ui, str)); }
+void cui_push_id_int(cui_ctx *ui, int v) { cui__push_id_value(ui, cui__hash(&v, sizeof v, cui__seed(ui))); }
 
-void cui_pop_id(cui_ctx *ui) { if (ui->id_depth > 0) ui->id_depth--; }
+void cui_pop_id(cui_ctx *ui) {
+    if (ui->id_overflow > 0) ui->id_overflow--;
+    else if (ui->id_depth > 0) ui->id_depth--;
+}
 
 cui_id cui_last_id(cui_ctx *ui) { return ui->last_id; }
 cui_rect cui_last_rect(cui_ctx *ui) { return cui__prev_rect(ui, ui->last_id); }
@@ -1174,6 +1176,7 @@ void cui_begin_frame(cui_ctx *ui, float dt) {
     ui->float_count = 0;
     ui->parent_depth = 0;
     ui->id_depth = 0;
+    ui->id_overflow = 0;
     ui->auto_counter[0] = 0;
     ui->disabled_depth = 0;
     ui->disabled_n = 0;

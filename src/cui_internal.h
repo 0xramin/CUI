@@ -571,6 +571,7 @@ struct cui_ctx {
 
     /* ids */
     cui_id id_stack[CUI_ID_STACK]; int id_depth;
+    int id_overflow;   /* pushes past the stack: their pops must not pop a parent */
     int auto_counter[CUI_ID_STACK];
     int disabled_depth;
     bool disabled_stack[32]; int disabled_n;

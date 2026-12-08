@@ -606,6 +606,9 @@ CUI_API void cui_split_end(cui_ctx *ui);
 /* ------------------------------------------------------------------------ */
 
 CUI_API cui_id cui_make_id(cui_ctx *ui, const char *str);
+/* Make the ids that follow, until the matching cui_pop_id, from this scope (or
+ * use cui_id_scope). Up to 64 scopes nest; ids under a push past that are made
+ * as in the 64th, and its pop still matches it. */
 CUI_API void cui_push_id(cui_ctx *ui, const char *str);
 CUI_API void cui_push_id_int(cui_ctx *ui, int value);
 CUI_API void cui_pop_id(cui_ctx *ui);
