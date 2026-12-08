@@ -58,6 +58,17 @@ static float cui__sdl3_units(cui__sdl3 *s) {
 }
 static int cui__sdl3_round(float v) { return (int)(v + (v < 0 ? -0.5f : 0.5f)); }
 
+/* Window units per point as the frame is laid out (cui__plat_metrics): for input
+ * positions and the IME rectangle. Mostly cui__sdl3_units, but a software window
+ * that CUI_SCALE enlarges has fewer points than that gives. */
+static float cui__sdl3_input_units(cui_app *app) {
+    float w, h, scale;
+    int fw, fh, ww, wh;
+    cui__plat_metrics(app, &w, &h, &scale, &fw, &fh);
+    SDL_GetWindowSize(cui__s3(app)->win, &ww, &wh);
+    return w > 0 && ww > 0 ? (float)ww / w : cui__sdl3_units(cui__s3(app));
+}
+
 /* The app's minimum size, given in points, in the window units of the display the
  * window is on now: set again when it moves to a display of another scale. */
 static void cui__sdl3_min_size(cui_app *app) {
@@ -87,7 +98,7 @@ static const char *cui__sdl3_get_clip(void *user) {
  * opens at the caret instead of at a stale position. */
 static void cui__sdl3_text_input_rect(void *user, cui_rect caret) {
     cui__sdl3 *s = cui__s3(user);
-    float k = cui__sdl3_units(s);
+    float k = cui__sdl3_input_units(user);
     SDL_Rect r;
     r.x = cui__sdl3_round(caret.x * k);
     r.y = cui__sdl3_round(caret.y * k);
@@ -379,7 +390,7 @@ static void cui__sdl3_drop_flush(cui_app *app) {
     if (s->drop_count) {
         float x = s->drop_x, y = s->drop_y;
         if (!s->drop_pos_known) SDL_GetMouseState(&x, &y);   /* systems that report no drop position */
-        float k = cui__sdl3_units(s);
+        float k = cui__sdl3_input_units(app);
         cui_input_file_drop(app->ui, (const char *const *)s->drop, s->drop_count, x / k, y / k);
     }
     cui__sdl3_drop_clear(s);
@@ -388,7 +399,7 @@ static void cui__sdl3_drop_flush(cui_app *app) {
 static void cui__sdl3_event(cui_app *app, SDL_Event *e) {
     cui_ctx *ui = app->ui;
     cui__sdl3 *s = cui__s3(app);
-    float k = cui__sdl3_units(s);
+    float k = cui__sdl3_input_units(app);
     if (e->type >= SDL_EVENT_WINDOW_FIRST && e->type <= SDL_EVENT_WINDOW_LAST) {
         if (e->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) app->running = false;
         else if (e->type == SDL_EVENT_WINDOW_MOUSE_LEAVE) cui_input_mouse_leave(ui);
