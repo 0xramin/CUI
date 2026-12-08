@@ -4975,6 +4975,41 @@ static void test_dialog_return_focus_redraws(void) {
     cui_destroy(ui);
 }
 
+typedef struct { bool open, show_more; cui_id opener, discard; } dialog_popover_close_ctx;
+static void build_dialog_popover_close(cui_ctx *ui, void *u) {
+    dialog_popover_close_ctx *t = u;
+    cui_column(ui, .pad = 20) {
+        if (cui_button(ui, "Edit")) t->open = true;
+        t->opener = cui_last_id(ui);
+    }
+    cui_dialog(ui, "Edit item", &t->open, .no_close_button = true) {
+        if (cui_button(ui, "More") || t->show_more) cui_popover_open(ui, "more");
+        t->show_more = false;
+        cui_popover(ui, "more") {
+            if (cui_button(ui, "Discard")) { t->open = false; cui_popover_close(ui, "more"); }
+            t->discard = cui_last_id(ui);
+        }
+    }
+}
+
+static void test_dialog_popover_close_returns_focus(void) {
+    printf("overlays: a popover button that closes its dialog returns the focus to the opener\n");
+    cui_ctx *ui = new_ctx();
+    dialog_popover_close_ctx t = { 0 };
+    run(ui, build_dialog_popover_close, &t, 2);
+    for (int i = 0; i < 4 && cui_focused_id(ui) != t.opener; i++) key(ui, build_dialog_popover_close, &t, CUI_KEY_TAB, 0);
+    key(ui, build_dialog_popover_close, &t, CUI_KEY_ENTER, 0);
+    run(ui, build_dialog_popover_close, &t, 5);
+    t.show_more = true;
+    run(ui, build_dialog_popover_close, &t, 5);
+    for (int i = 0; i < 4 && cui_focused_id(ui) != t.discard; i++) key(ui, build_dialog_popover_close, &t, CUI_KEY_TAB, 0);
+    CHECK(t.open && t.discard && cui_focused_id(ui) == t.discard);
+    key(ui, build_dialog_popover_close, &t, CUI_KEY_ENTER, 0);
+    run(ui, build_dialog_popover_close, &t, 5);
+    CHECK(!t.open && cui_focus_visible(ui, t.opener));
+    cui_destroy(ui);
+}
+
 typedef struct { bool first, second, second_built_first; int page_presses; cui_id page, next; cui_rect page_rect, next_rect; } dialog_handoff_ctx;
 static void build_dialog_handoff_second(cui_ctx *ui, dialog_handoff_ctx *t) {
     cui_dialog(ui, "Second", &t->second) { cui_text(ui, "Step two"); }
@@ -13827,6 +13862,7 @@ int main(void) {
     test_focus_trap();
     test_dialog_returns_focus();
     test_dialog_return_focus_redraws();
+    test_dialog_popover_close_returns_focus();
     test_dialog_handoff_keeps_focus();
     test_dialog_nested_returns_focus();
     test_modal_popup_focus_trap();
