@@ -14055,6 +14055,40 @@ static void test_click_on_press(void) {
     run(ui, build_plan, &a, 1);
     CHECK(a.clicked && !a.moved);
     cui_destroy(ui);
+
+    /* The window buttons of a custom title bar act on release, as the system's do; the app's
+     * controls in the bar follow the setting */
+    tbar_ctx t = { .custom = true, .resizable = true };
+    ui = tbar_ctx_new(&t);
+    cui_set_click_on_press(ui, true);
+    run(ui, build_tbar, &t, 3);
+    cui_vec2 tool = center(rect_of(ui, t.tool_id));
+    cui_vec2 close = center(rect_of(ui, scoped_id(ui, "main", "#close")));
+    cui_input_mouse_move(ui, tool.x, tool.y);
+    run(ui, build_tbar, &t, 1);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+    run(ui, build_tbar, &t, 1);
+    CHECK(t.tool == 1);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+    run(ui, build_tbar, &t, 2);
+    CHECK(t.tool == 1);
+    cui_input_mouse_move(ui, close.x, close.y);
+    run(ui, build_tbar, &t, 1);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+    run(ui, build_tbar, &t, 1);
+    CHECK(t.pressed[CUI_WINDOW_BUTTON_CLOSE] == 0);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+    run(ui, build_tbar, &t, 1);
+    CHECK(t.pressed[CUI_WINDOW_BUTTON_CLOSE] == 1);
+    /* sliding off before the release cancels it */
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+    run(ui, build_tbar, &t, 1);
+    cui_input_mouse_move(ui, close.x, close.y + 200);
+    run(ui, build_tbar, &t, 1);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+    run(ui, build_tbar, &t, 2);
+    CHECK(t.pressed[CUI_WINDOW_BUTTON_CLOSE] == 1);
+    cui_destroy(ui);
 }
 
 /** Share one software renderer across the test contexts and return a failing
