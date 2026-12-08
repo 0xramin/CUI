@@ -58,6 +58,14 @@ static float cui__sdl3_units(cui__sdl3 *s) {
 }
 static int cui__sdl3_round(float v) { return (int)(v + (v < 0 ? -0.5f : 0.5f)); }
 
+/* The app's minimum size, given in points, in the window units of the display the
+ * window is on now: set again when it moves to a display of another scale. */
+static void cui__sdl3_min_size(cui_app *app) {
+    cui__sdl3 *s = cui__s3(app);
+    float k = cui__sdl3_units(s);
+    SDL_SetWindowMinimumSize(s->win, cui__sdl3_round((float)app->desc.min_width * k), cui__sdl3_round((float)app->desc.min_height * k));
+}
+
 static void cui__sdl3_set_cursor(void *user, cui_cursor c) {
     cui__sdl3 *s = cui__s3(user);
     if (c == s->cursor || (int)c < 0 || c >= CUI_CURSOR_COUNT) return;
@@ -181,7 +189,7 @@ bool cui__plat_init(cui_app *app) {
         SDL_SetWindowSize(s->win, cui__sdl3_round((float)app->desc.width * k), cui__sdl3_round((float)app->desc.height * k));
         if (!s->normal_pos_known) SDL_SetWindowPosition(s->win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     }
-    SDL_SetWindowMinimumSize(s->win, cui__sdl3_round((float)app->desc.min_width * k), cui__sdl3_round((float)app->desc.min_height * k));
+    cui__sdl3_min_size(app);
     SDL_SystemCursor ids[CUI_CURSOR_COUNT] = { SDL_SYSTEM_CURSOR_DEFAULT, SDL_SYSTEM_CURSOR_POINTER, SDL_SYSTEM_CURSOR_TEXT,
                                               SDL_SYSTEM_CURSOR_EW_RESIZE, SDL_SYSTEM_CURSOR_NS_RESIZE, SDL_SYSTEM_CURSOR_MOVE,
                                               SDL_SYSTEM_CURSOR_NOT_ALLOWED };
@@ -386,6 +394,7 @@ static void cui__sdl3_event(cui_app *app, SDL_Event *e) {
         else if (e->type == SDL_EVENT_WINDOW_MOUSE_LEAVE) cui_input_mouse_leave(ui);
         else if (e->type == SDL_EVENT_WINDOW_FOCUS_GAINED) cui_input_focus(ui, true);
         else if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST) cui_input_focus(ui, false);
+        else if (e->type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) cui__sdl3_min_size(app);
         cui_request_redraw(ui);
         return;
     }
