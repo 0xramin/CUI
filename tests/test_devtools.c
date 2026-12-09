@@ -1474,6 +1474,71 @@ static void test_regex_noncapture(void) {
     CHECK(cui_regex_search("x(?:y)?(z)?", 0, "x", -1, 0, &m, NULL) == 1 && m.groups == 1 && m.group_start[1] == -1);
 }
 
+static void test_regex_regressions(void) {
+    printf("regex regressions: parse depth, large linear search, deep non-backtracking repeats, [\\b], (?P<name>), UTF-8 byte backtrack\n");
+    cui_regex_match m;
+    const char *err = NULL;
+    int a = 0, b = 0;
+
+    /* 1. Deeply nested non-capturing groups must return a parse error cleanly, not overflow the stack */
+    enum { NEST = 10000 };
+    char *deep = malloc((size_t)NEST * 4 + 2);
+    CHECK(deep != NULL);
+    for (int k = 0; k < NEST; k++) memcpy(deep + k * 3, "(?:", 3);
+    deep[NEST * 3] = 'a';
+    memset(deep + NEST * 3 + 1, ')', NEST);
+    deep[NEST * 4 + 1] = 0;
+    CHECK(cui_regex_search(deep, 0, "a", -1, 0, &m, &err) == -1 && err && err[0]);
+    free(deep);
+
+    /* 2. Searching a large non-matching buffer must not exhaust step budget */
+    enum { HUGE_N = 900002 };
+    char *huge = malloc(HUGE_N);
+    CHECK(huge != NULL);
+    memset(huge, 'a', HUGE_N - 2);
+    huge[HUGE_N - 2] = 0;
+    err = NULL;
+    CHECK(cui_regex_search("b", 0, huge, HUGE_N - 2, 0, &m, &err) == 0 && !err);
+    huge[HUGE_N - 2] = 'b';
+    huge[HUGE_N - 1] = 0;
+    CHECK(cui_regex_search("b", 0, huge, HUGE_N - 1, 0, &m, &err) == 1 && m.start == HUGE_N - 2 && m.end == HUGE_N - 1 && !err);
+    free(huge);
+
+    /* 3. Non-backtracking repeated groups must succeed on long inputs */
+    char ab400[401];
+    for (int k = 0; k < 200; k++) { ab400[k * 2] = 'a'; ab400[k * 2 + 1] = 'b'; }
+    ab400[400] = 0;
+    CHECK(cui_regex_search("^(?:ab?)*$", 0, ab400, 400, 0, &m, &err) == 1 && m.start == 0 && m.end == 400 && !err);
+
+    char ab2000[2001];
+    for (int k = 0; k < 1000; k++) { ab2000[k * 2] = 'a'; ab2000[k * 2 + 1] = 'b'; }
+    ab2000[2000] = 0;
+    CHECK(cui_regex_search("^(a|b)*$", 0, ab2000, 2000, 0, &m, &err) == 1 &&
+          m.start == 0 && m.end == 2000 && m.group_start[1] == 1999 && m.group_end[1] == 2000 && !err);
+
+    char lazy502[502];
+    memset(lazy502, 'a', 500);
+    lazy502[500] = 'c';
+    lazy502[501] = 0;
+    CHECK(cui_regex_search("(?:a|b)+?c", 0, lazy502, 501, 0, &m, &err) == 1 && m.start == 0 && m.end == 501 && !err);
+
+    /* 4. [\b] inside a character class matches backspace (0x08), [\B] is an error */
+    CHECK(rx("[\\b]", 0, "a\bc", 0, &a, &b) == 1 && a == 1 && b == 2);
+    CHECK(rx("[\\b]", 0, "abc", 0, &a, &b) == 0);
+    err = NULL;
+    CHECK(cui_regex_search("[\\B]", 0, "B", -1, 0, &m, &err) == -1 && err && err[0]);
+
+    /* 5. (?P<name>...) requires '<' right after 'P' */
+    err = NULL;
+    CHECK(cui_regex_search("(?Pxname>a)", 0, "a", -1, 0, &m, &err) == -1 && err && err[0]);
+    CHECK(cui_regex_search("(?P<name>a)", 0, "a", -1, 0, &m, NULL) == 1 && !strcmp(m.group_name[1], "name"));
+
+    /* 6. Byte-class backtracking steps back by 1 byte without skipping UTF-8 continuation bytes */
+    CHECK(rx("^[^x]*\\xA9$", 0, "\xc3\xa9", 0, &a, &b) == 1 && a == 0 && b == 2);
+    CHECK(rx("^[^x]*z$", 0, "\xc3\xa9", 0, &a, &b) == 0);
+    CHECK(rx("^.*\\xA9$", 0, "\xc3\xa9", 0, &a, &b) == 0);
+}
+
 typedef struct { char pat[128]; char text[512]; int flags; cui_regex_tester_result r; } rt_ctx;
 static void build_rt(cui_ctx *ui, void *u) {
     rt_ctx *c = u;
@@ -2057,6 +2122,7 @@ int main(void) {
     test_random();
     test_regex();
     test_regex_noncapture();
+    test_regex_regressions();
     test_regex_tester();
     test_url();
     test_test_explorer();
