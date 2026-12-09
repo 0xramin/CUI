@@ -51,6 +51,9 @@ typedef struct gallery {
 void gallery_init(gallery *g);
 void gallery_frame(cui_ctx *ui, gallery *g);
 const char *gallery_page_name(int page);
+const char *gallery_page_icon(int page);
 int gallery_page_total(void);   /* PAGE_COUNT plus the extended pages */
+void gallery_render_page(cui_ctx *ui, gallery *g, int page);
+void gallery_render_dialogs(cui_ctx *ui, gallery *g);
 
 #endif

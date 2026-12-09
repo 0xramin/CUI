@@ -14,6 +14,7 @@ static const char *page_icons[PAGE_COUNT] = {
 };
 
 const char *gallery_page_name(int page) { return page >= 0 && page < PAGE_COUNT ? page_names[page] : gallery_more_name(page - PAGE_COUNT); }
+const char *gallery_page_icon(int page) { return page >= 0 && page < PAGE_COUNT ? page_icons[page] : gallery_more_icon(page - PAGE_COUNT); }
 int gallery_page_total(void) { return PAGE_COUNT + gallery_more_count(); }
 
 void gallery_init(gallery *g) {
@@ -816,6 +817,29 @@ static void dialogs(cui_ctx *ui, gallery *g) {
     }
 }
 
+void gallery_render_page(cui_ctx *ui, gallery *g, int page) {
+    if (page >= PAGE_COUNT) {
+        gallery_more_page(ui, page - PAGE_COUNT);
+        return;
+    }
+    switch (page) {
+    case PAGE_OVERVIEW: page_overview(ui, g); break;
+    case PAGE_BUTTONS: page_buttons(ui, g); break;
+    case PAGE_INPUTS: page_inputs(ui, g); break;
+    case PAGE_SELECTION: page_selection(ui, g); break;
+    case PAGE_NAVIGATION: page_navigation(ui, g); break;
+    case PAGE_OVERLAYS: page_overlays(ui, g); break;
+    case PAGE_FEEDBACK: page_feedback(ui, g); break;
+    case PAGE_DATA: page_data(ui, g); break;
+    case PAGE_CHARTS: page_charts(ui, g); break;
+    default: break;
+    }
+}
+
+void gallery_render_dialogs(cui_ctx *ui, gallery *g) {
+    dialogs(ui, g);
+}
+
 void gallery_frame(cui_ctx *ui, gallery *g) {
     if (!cui_wants_keyboard(ui)) {
         if (cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_K)) g->palette_open = !g->palette_open;
@@ -838,22 +862,11 @@ void gallery_frame(cui_ctx *ui, gallery *g) {
                             cui_heading(ui, g->page < PAGE_COUNT ? page_names[g->page] : gallery_more_name(g->page - PAGE_COUNT), 2);
                         }
                     }
-                    if (g->page >= PAGE_COUNT) gallery_more_page(ui, g->page - PAGE_COUNT);
-                    switch (g->page) {
-                    case PAGE_OVERVIEW: page_overview(ui, g); break;
-                    case PAGE_BUTTONS: page_buttons(ui, g); break;
-                    case PAGE_INPUTS: page_inputs(ui, g); break;
-                    case PAGE_SELECTION: page_selection(ui, g); break;
-                    case PAGE_NAVIGATION: page_navigation(ui, g); break;
-                    case PAGE_OVERLAYS: page_overlays(ui, g); break;
-                    case PAGE_FEEDBACK: page_feedback(ui, g); break;
-                    case PAGE_DATA: page_data(ui, g); break;
-                    case PAGE_CHARTS: page_charts(ui, g); break;
-                    }
+                    gallery_render_page(ui, g, g->page);
                 }
             }
         }
     }
     cui_sheet(ui, "CUI", &g->drawer, .side = CUI_SIDE_LEFT, .size = 280) { sidebar(ui, g, true); }
-    dialogs(ui, g);
+    gallery_render_dialogs(ui, g);
 }
