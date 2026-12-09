@@ -40,6 +40,9 @@ static void cui__app_make_software(cui_app *app) {
     app->software = true;
     cui_renderer_iface iface = cui_sw_iface(app->sw);
     cui_set_renderer(app->ui, &iface);
+#if defined(_WIN32)
+    cui__plat_vsync_prewarm(app);
+#endif
 }
 
 static bool cui__app_known_backdrop(cui_window_backdrop role) {

@@ -65,6 +65,7 @@ void cui__plat_present(cui_app *app, const void *bgra, int w, int h, int stride)
  * backend cannot, and the whole buffer is shown instead */
 bool cui__plat_present_part(cui_app *app, const void *bgra, int w, int h, int stride, int x, int y, int pw, int ph);
 #if defined(_WIN32)
+void cui__plat_vsync_prewarm(cui_app *app);
 bool cui__plat_vsync_wait(cui_app *app);
 void cui__plat_vsync_idle(cui_app *app);
 void *cui__plat_sw_surface(cui_app *app, int width, int height, int *stride);

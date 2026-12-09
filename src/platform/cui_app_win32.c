@@ -1091,10 +1091,6 @@ bool cui__plat_init(cui_app *app) {
     pi.window_frame = cui__app_window_frame;
     pi.window_button = cui__app_window_button;
     cui_set_platform(app->ui, &pi);
-    if (!app->desc.hidden) {
-        cui__win32_vblank_ensure(w);
-        if (app->desc.continuous) cui__win32_vblank_set_active(w, true);
-    }
     app->backdrop.apply = cui__win32_set_backdrop;
     app->set_custom_title_bar = cui__win32_set_custom_title_bar;
     return true;
@@ -1575,6 +1571,13 @@ static void cui__win32_vblank_set_active(cui__win32 *w, bool active) {
     vb->active = active;
     LeaveCriticalSection(&vb->lock);
     if (wake) WakeAllConditionVariable(&vb->cv);
+}
+
+void cui__plat_vsync_prewarm(cui_app *app) {
+    cui__win32 *w = app ? cui__w(app) : NULL;
+    if (!w || !w->hwnd || app->desc.hidden || app->desc.no_vsync) return;
+    cui__win32_vblank_ensure(w);
+    if (app->desc.continuous) cui__win32_vblank_set_active(w, true);
 }
 
 void cui__plat_vsync_idle(cui_app *app) {
