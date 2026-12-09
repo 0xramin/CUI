@@ -373,7 +373,8 @@ typedef struct cui_scroll_state {
     double last_activity;
     bool drag_y, drag_x;
     float drag_grab;
-    bool hover_bar;
+    bool hover_bar, hover_bar_x;
+    bool last_rtl;
     cui_color fade;             /* edge fade color, alpha 0 for none */
     float laid_y;               /* y when last laid out, which the rectangles of last frame show */
     float prev_scroll_x, prev_scroll_y;
@@ -667,6 +668,8 @@ struct cui_ctx {
     /* fonts */
 #ifdef CUI_TEXT_SHAPING
     struct cui_shaped_paragraph *shape_cache;
+    struct cui_shaped_paragraph *shape_cache_tail;
+    struct cui_shaped_paragraph **shape_cache_buckets;
     int shape_cache_count;
     const char *text_paragraph;
     int text_paragraph_len;

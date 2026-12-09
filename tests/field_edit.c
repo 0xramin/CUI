@@ -183,7 +183,7 @@ static void overflow(cui_sw_renderer *sw, const char *font) {
     printf("overflow: caret stays inside the field at the end, Home returns to the right edge\n");
 }
 
-/* Masked passwords and every text area must retain code-point navigation, even with RTL/joiners. */
+/* Masked passwords keep code-point editing; plain and revealed fields (including text areas) shape RTL and joiners. */
 static void excluded_fields(cui_sw_renderer *sw, const char *font) {
     const char *text = "م\u200cي";
     for (int kind = 0; kind < 3; kind++) {
@@ -192,28 +192,57 @@ static void excluded_fields(cui_sw_renderer *sw, const char *font) {
         cui_ctx *ui = make(sw, CUI_DIRECTION_RTL, font);
         cui_edit_state *e = put(ui, text, 3, 3);
         press(ui, CUI_KEY_LEFT, 0);
-        CHECK(e->cursor == byte_at(text, 2), "excluded field %d used RTL reading-order navigation", kind);
+        int want_left = password ? 2 : 3;
+        CHECK(e->cursor == byte_at(text, want_left), "field %d: Left left cursor at %d, expected byte %d", kind, e->cursor, byte_at(text, want_left));
         press(ui, CUI_KEY_HOME, 0);
         press(ui, CUI_KEY_DELETE, 0);
-        CHECK(!strcmp(buf, text + byte_at(text, 1)), "excluded field %d deleted a whole grapheme", kind);
+        int want_del = password ? 1 : 2;
+        CHECK(!strcmp(buf, text + byte_at(text, want_del)), "field %d: Delete left \"%s\", expected \"%s\"", kind, buf, text + byte_at(text, want_del));
         if (password) {
             e->show_password = true;
             e = put(ui, text, 3, 3);
             press(ui, CUI_KEY_LEFT, 0);
-            CHECK(e->cursor == byte_at(text, multiline ? 2 : 3), "revealed field %d navigation", kind);
+            CHECK(e->cursor == byte_at(text, 3), "revealed field %d navigation", kind);
             checks++;
         }
         checks += 2;
         cui_destroy(ui);
     }
     multiline = password = false;
-    printf("exclusions: masked single-line and masked/plain/revealed text areas keep code-point editing; revealed single-line shapes\n");
+    printf("exclusions: masked fields keep code-point editing; plain/revealed single and multiline fields shape RTL\n");
+}
+
+static void multiline_rtl(cui_sw_renderer *sw, const char *font) {
+    multiline = true;
+    const char *text = "سلام دنیا\nLine 2: English";
+    int line1_end = 17; /* bytes of "سلام دنیا" */
+    cui_ctx *ui = make(sw, CUI_DIRECTION_LTR, font);
+    cui_edit_state *e = put(ui, text, 0, 0);
+    frame(ui);
+    cui_rect a = area(ui);
+    CHECK(ime.x > a.x + a.w - 40 && ime.x <= a.x + a.w + 0.5f,
+          "multiline RTL line 1 start: caret at %.1f, expected near right edge %.1f", ime.x, a.x + a.w);
+    float ys = a.y + 10.0f;
+    cui_input_mouse_move(ui, a.x + a.w - 1, ys); frame(ui);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); frame(ui);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); frame(ui);
+    CHECK(e->cursor == 0, "multiline RTL click right edge: cursor %d, expected 0", e->cursor);
+    cui_input_mouse_move(ui, a.x + 1, ys); frame(ui);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); frame(ui);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); frame(ui);
+    CHECK(e->cursor == line1_end, "multiline RTL click left edge: cursor %d, expected %d", e->cursor, line1_end);
+    press(ui, CUI_KEY_DOWN, 0);
+    CHECK(e->cursor > line1_end, "multiline Down from RTL line 1 moved to %d (expected > %d)", e->cursor, line1_end);
+    cui_destroy(ui);
+    multiline = false;
+    checks += 4;
+    printf("multiline RTL: right alignment, hit testing, and vertical navigation passed\n");
 }
 
 int main(int argc, char **argv) {
     const char *font = argc > 1 ? argv[1] : NULL;
     cui_sw_renderer *sw = cui_sw_create();
-    walks(sw, font); deletes(sw, font); alignment(sw, font); mouse(sw, font); overflow(sw, font); excluded_fields(sw, font);
+    walks(sw, font); deletes(sw, font); alignment(sw, font); mouse(sw, font); overflow(sw, font); excluded_fields(sw, font); multiline_rtl(sw, font);
     printf("field edit: %d checks passed%s\n", checks, font ? " (with font)" : " (no font)");
     cui_sw_destroy(sw);
     return 0;

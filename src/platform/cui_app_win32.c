@@ -62,6 +62,7 @@ typedef HANDLE (WINAPI *PFN_CreateWaitableTimerExW)(LPSECURITY_ATTRIBUTES, LPCWS
 #define WGL_CONTEXT_CORE_PROFILE_BIT_ARB_ 0x0001
 
 enum { CUI__WIN32_CORNER_DIP = 8, CUI__WIN32_MAX_CORNER = 64 };
+#define CUI__WIN32_LIVE_TIMER 1
 
 typedef struct {
     CRITICAL_SECTION lock;
@@ -359,10 +360,15 @@ static void cui__win32_set_cursor(void *user, cui_cursor c) {
     cui__win32 *w = cui__w(app);
     if ((int)c < 0 || c >= CUI_CURSOR_COUNT) return;
     w->cursor = c;
-    POINT p;
-    GetCursorPos(&p);
-    ScreenToClient(w->hwnd, &p);
-    if (p.x >= 0 && p.y >= 0 && p.x < w->width && p.y < w->height) SetCursor(w->cursors[c]);
+    if (w->in_size_move) return;
+    if (GetCapture() == w->hwnd) {
+        SetCursor(w->cursors[c]);
+        return;
+    }
+    POINT sp;
+    if (!GetCursorPos(&sp) || WindowFromPoint(sp) != w->hwnd) return;
+    LRESULT hit = SendMessageW(w->hwnd, WM_NCHITTEST, 0, MAKELPARAM((WORD)(SHORT)sp.x, (WORD)(SHORT)sp.y));
+    if (hit == HTCLIENT) SetCursor(w->cursors[c]);
 }
 
 static void cui__win32_set_clip(void *user, const char *utf8) {
@@ -736,11 +742,18 @@ static bool cui__win32_frame_message(cui_app *app, HWND hwnd, UINT msg, WPARAM w
         ScreenToClient(hwnd, &p);
         *out = layered ? cui__win32_layered_hit(hwnd, p) : DefWindowProcW(hwnd, msg, wp, lp);
         if (*out != HTCLIENT || !app->title_bar) return true;
-        /* The top edge sizes the window, as the border above the system's title bar does. */
-        if (!layered && !IsZoomed(hwnd) && (GetWindowLongW(hwnd, GWL_STYLE) & WS_THICKFRAME) &&
-            p.y < cui__win32_metric(SM_CYSIZEFRAME, cui__win32_dpi(hwnd))) {
-            *out = HTTOP;
-            return true;
+        /* The top edge sizes the window, matching the other three padded sizing borders. */
+        if (!layered && !IsZoomed(hwnd) && (GetWindowLongW(hwnd, GWL_STYLE) & WS_THICKFRAME)) {
+            UINT dpi = cui__win32_dpi(hwnd);
+            int pad = cui__win32_metric(SM_CXPADDEDBORDER, dpi);
+            int top_h = cui__win32_metric(SM_CYSIZEFRAME, dpi) + pad;
+            if (p.y < top_h) {
+                int side_w = cui__win32_metric(SM_CXSIZEFRAME, dpi) + pad;
+                if (p.x < side_w) *out = HTTOPLEFT;
+                else if (p.x >= w->width - side_w) *out = HTTOPRIGHT;
+                else *out = HTTOP;
+                return true;
+            }
         }
         cui_title_bar_hit hit = cui_title_bar_hit_test(app->ui, (float)p.x / w->scale, (float)p.y / w->scale);
         *out = hit == CUI_TITLE_BAR_CAPTION ? HTCAPTION : hit == CUI_TITLE_BAR_MAXIMIZE ? HTMAXBUTTON : HTCLIENT;
@@ -818,13 +831,30 @@ static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             if (!app->in_frame && w->in_size_move && w->width > 0 && w->height > 0) cui__app_live_frame(app);
         }
         return 0;
-    case WM_ENTERSIZEMOVE: if (w) w->in_size_move = true; return 0;
+    case WM_ENTERSIZEMOVE:
+        if (w) {
+            w->in_size_move = true;
+            SetTimer(hwnd, CUI__WIN32_LIVE_TIMER, 16, NULL);
+        }
+        return 0;
     case WM_SYSCOMMAND: {   /* the title bar's buttons and double-click, the taskbar */
         UINT cmd = (UINT)wp & 0xFFF0;
         if (cmd == SC_MAXIMIZE || cmd == SC_MINIMIZE || cmd == SC_RESTORE) cui__win32_transition(app);
         break;   /* DefWindowProc runs the command */
     }
-    case WM_EXITSIZEMOVE: if (w) w->in_size_move = false; return 0;
+    case WM_EXITSIZEMOVE:
+        if (w) {
+            KillTimer(hwnd, CUI__WIN32_LIVE_TIMER);
+            w->in_size_move = false;
+        }
+        return 0;
+    case WM_TIMER:
+        if (wp == CUI__WIN32_LIVE_TIMER && w && w->in_size_move && !app->in_frame &&
+            w->width > 0 && w->height > 0 && !IsIconic(hwnd)) {
+            if (app->desc.continuous || cui_needs_redraw(ui) || cui_next_wakeup(ui) >= 0.0f)
+                cui__app_live_frame(app);
+        }
+        return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         BeginPaint(hwnd, &ps);
@@ -1107,6 +1137,7 @@ void cui__plat_shutdown(cui_app *app) {
     cui__win32 *w = cui__w(app);
     if (!w) return;
     SetWindowLongPtrW(w->hwnd, GWLP_USERDATA, 0);   /* teardown can pump dispatcher messages */
+    if (w->in_size_move && w->hwnd) KillTimer(w->hwnd, CUI__WIN32_LIVE_TIMER);
     cui__win32_vblank_destroy(w);
     if (w->glrc) { wglMakeCurrent(NULL, NULL); wglDeleteContext(w->glrc); }
     cui__win32_comp_destroy(w->composition);

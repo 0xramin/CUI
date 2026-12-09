@@ -759,12 +759,68 @@ static bool cui__raster_quad(const cui__sw_job *job, const cui_vertex *v0, const
     float qh = qy1 - qy0, qw = qx1 - qx0;
     bool gradient = memcmp(&v0->color, &v3->color, 4) != 0;
     float hw = v0->hw, hh = v0->hh, bw = v0->border;
+    float lx_off = v0->lx + 0.5f - qx0;
+    if (mode == CUI_SHADE_RRECT && !gradient && bw <= 0.0f &&
+        hw == hh && hw > 0.0f &&
+        v0->r_tl >= hw && v0->r_tl == v0->r_tr &&
+        v0->r_tl == v0->r_br && v0->r_tl == v0->r_bl) {
+        unsigned sai = v0->color.a;
+        if (!sai) return true;
+        unsigned sri = v0->color.r, sgi = v0->color.g, sbi = v0->color.b;
+        float r_out = hw + 0.5f;
+        float r_in = hw > 0.5f ? (hw - 0.5f) : 0.0f;
+        float r_out2 = r_out * r_out;
+        float r_in2 = r_in * r_in;
+        float ly_off = v0->ly + 0.5f - qy0;
+        bool small_box = (x1 - x0) <= 12;
+        for (int y = y0; y < y1; y++) {
+            float ly = (float)y + ly_off;
+            float ly2 = ly * ly;
+            if (ly2 >= r_out2) continue;
+            uint8_t *row = job->pixels + (size_t)y * (size_t)job->stride;
+            int rx0 = x0, rx1 = x1;
+            if (!small_box) {
+                float span = sqrtf(r_out2 - ly2);
+                rx0 = CUI_MAX(x0, (int)ceilf(-span - lx_off));
+                rx1 = CUI_MIN(x1, (int)floorf(span - lx_off) + 1);
+            }
+            for (int x = rx0; x < rx1; x++) {
+                float lx = (float)x + lx_off;
+                float d2 = lx * lx + ly2;
+                if (d2 >= r_out2) continue;
+                float cov;
+                if (d2 <= r_in2) {
+                    cov = 1.0f;
+                } else {
+                    cov = 0.5f + hw - sqrtf(d2);
+                    if (cov <= 0.0f) continue;
+                    if (cov > 1.0f) cov = 1.0f;
+                }
+                unsigned a8 = (unsigned)(cov * (float)sai + 0.5f);
+                if (!a8) continue;
+                uint8_t *dst = row + (size_t)x * 4;
+                if (a8 >= 255u) {
+                    dst[ri] = (uint8_t)sri; dst[1] = (uint8_t)sgi; dst[bi] = (uint8_t)sbi; dst[3] = 255u;
+                } else {
+                    unsigned ia = 255u - a8;
+                    unsigned pr = (unsigned)cui__div255(sri * a8) + cui__div255((unsigned)dst[ri] * ia);
+                    unsigned pg = (unsigned)cui__div255(sgi * a8) + cui__div255((unsigned)dst[1] * ia);
+                    unsigned pb = (unsigned)cui__div255(sbi * a8) + cui__div255((unsigned)dst[bi] * ia);
+                    unsigned pa = a8 + cui__div255((unsigned)dst[3] * ia);
+                    dst[ri] = (uint8_t)(pr > 255u ? 255u : pr);
+                    dst[1]  = (uint8_t)(pg > 255u ? 255u : pg);
+                    dst[bi] = (uint8_t)(pb > 255u ? 255u : pb);
+                    dst[3]  = (uint8_t)(pa > 255u ? 255u : pa);
+                }
+            }
+        }
+        return true;
+    }
     float rmax = CUI_MAX(CUI_MAX(v0->r_tl, v0->r_tr), CUI_MAX(v0->r_br, v0->r_bl));
     rmax = CUI_MIN(rmax, CUI_MIN(hw, hh));
     float bcr = v0->border_color.r / 255.0f, bcg = v0->border_color.g / 255.0f, bcb = v0->border_color.b / 255.0f, bca = v0->border_color.a / 255.0f;
     float du = (v1->u - v0->u) / qw, dv = (v3->v - v0->v) / qh;
     bool text_exact = mode == CUI_SHADE_TEXT && tex && fabsf(du * (float)tex->w - 1.0f) < 0.001f && fabsf(dv * (float)tex->h - 1.0f) < 0.001f;
-    float lx_off = v0->lx + 0.5f - qx0;
     for (int y = y0; y < y1; y++) {
         float py = (float)y + 0.5f;
         float ty = (py - qy0) / qh;
@@ -1164,13 +1220,13 @@ static void cui__sw_paint_rect(cui_sw_renderer *r, const cui_draw_data *dd, void
     int h = y1 - y0;
     size_t area = (size_t)(x1 - x0) * (size_t)h;
     int threads = r->threads;
-    if (h < 48 || dd->index_count < 120 || area < 65536) {
+    if (h < 32 || (area < 65536 && dd->index_count < 3000) || dd->index_count < 120) {
         threads = 1;
     } else {
-        int by_area = (int)((area + 49151) / 65536);
+        int by_area = dd->index_count >= 3000 ? r->threads : (int)((area + 49151) / 65536);
         if (by_area < 1) by_area = 1;
         if (threads > by_area) threads = by_area;
-        if (threads > h / 24) threads = CUI_MAX(1, h / 24);
+        if (threads > h / 16) threads = CUI_MAX(1, h / 16);
     }
     if (threads <= 1) {
         cui__sw_job job = { dd, r, pixels, width, height, stride, fmt, x0, y0, x1, y1, NULL, 0 };
@@ -1329,6 +1385,22 @@ static inline uint64_t cui__sw_hash_quad(const cui_vertex q[4], uint64_t seed) {
             h = cui__sw_mix(h, cui__sw_pack2f(q[2].x, q[2].y));
             return cui__sw_mix(h, (uint64_t)ca | ((uint64_t)cb << 32));
         }
+        if (mode == CUI_SHADE_RRECT && memcmp(&q[0].color, &q[1].color, 4) == 0 &&
+            memcmp(&q[2].color, &q[3].color, 4) == 0) {
+            uint32_t ca = 0, cb = 0, bc = 0, bwf = 0;
+            memcpy(&ca, &q[0].color, 4);
+            memcpy(&cb, &q[3].color, 4);
+            memcpy(&bc, &q[0].border_color, 4);
+            memcpy(&bwf, &q[0].border, 4);
+            uint64_t h = cui__sw_mix(seed ^ 0x52ull, cui__sw_pack2f(q[0].x, q[0].y));
+            h = cui__sw_mix(h, cui__sw_pack2f(q[2].x, q[2].y));
+            h = cui__sw_mix(h, cui__sw_pack2f(q[0].lx, q[0].ly));
+            h = cui__sw_mix(h, cui__sw_pack2f(q[0].hw, q[0].hh));
+            h = cui__sw_mix(h, cui__sw_pack2f(q[0].r_tl, q[0].r_tr));
+            h = cui__sw_mix(h, cui__sw_pack2f(q[0].r_br, q[0].r_bl));
+            h = cui__sw_mix(h, (uint64_t)ca | ((uint64_t)cb << 32));
+            return cui__sw_mix(h, (uint64_t)bc | ((uint64_t)bwf << 32));
+        }
     }
     const uint64_t *u = (const uint64_t *)(const void *)q;
     size_t nwords = (4 * sizeof(cui_vertex)) / 8;
@@ -1475,7 +1547,30 @@ static bool cui__sw_clip_uniform_bg(const cui_draw_data *dd, int cmd_first, int 
                 memcmp(&q[0].color, &q[3].color, 4) != 0) return false;
             int mode = (int)(q[0].mode + 0.5f);
             if (mode != CUI_SHADE_SOLID && mode != CUI_SHADE_RRECT) return false;
-            if (fx0 > (float)*sx0 || fx1 < (float)*sx1 || fy0 > (float)*sy0 || fy1 < (float)*sy1) return false;
+            if (fx0 > (float)*sx0 || fx1 < (float)*sx1 || fy0 > (float)*sy0 || fy1 < (float)*sy1) {
+                /* Trim away <=2px chrome separators/hairlines at the edges rather than disabling scroll blit. */
+                if (fy1 <= (float)*sy0 + 2.0f && (float)*sy1 - fy1 > 64.0f) {
+                    *sy0 = (int)ceilf(fy1);
+                    cy0 = CUI_MAX((float)*sy0, cmd->clip.y);
+                    k += 3; continue;
+                }
+                if (fy0 >= (float)*sy1 - 2.0f && fy0 - (float)*sy0 > 64.0f) {
+                    *sy1 = (int)floorf(fy0);
+                    cy1 = CUI_MIN((float)*sy1, cmd->clip.y + cmd->clip.h);
+                    k += 3; continue;
+                }
+                if (fx1 <= (float)*sx0 + 2.0f && (float)*sx1 - fx1 > 32.0f) {
+                    *sx0 = (int)ceilf(fx1);
+                    cx0 = CUI_MAX((float)*sx0, cmd->clip.x);
+                    k += 3; continue;
+                }
+                if (fx0 >= (float)*sx1 - 2.0f && fx0 - (float)*sx0 > 32.0f) {
+                    *sx1 = (int)floorf(fx0);
+                    cx1 = CUI_MIN((float)*sx1, cmd->clip.x + cmd->clip.w);
+                    k += 3; continue;
+                }
+                return false;
+            }
             if (cmd->clip.x > (float)*sx0 || cmd->clip.x + cmd->clip.w < (float)*sx1 ||
                 cmd->clip.y > (float)*sy0 || cmd->clip.y + cmd->clip.h < (float)*sy1) return false;
             if (mode == CUI_SHADE_RRECT) {

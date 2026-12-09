@@ -30,8 +30,14 @@ typedef struct cui_shaped_line {
     bool tabular;
     cui_shaped_glyph *glyphs;
 } cui_shaped_line;
+#define CUI__SHAPE_CACHE_CAP 1024
+#define CUI__SHAPE_CACHE_BUCKETS 2048
+
 typedef struct cui_shaped_paragraph {
+    struct cui_shaped_paragraph *prev;
     struct cui_shaped_paragraph *next;
+    struct cui_shaped_paragraph *hash_next;
+    uint64_t hash;
     char *text;
     int len, base, requested_base, count, line_count;
     int *offsets;
@@ -51,13 +57,19 @@ static void cui__shape_lines_free(cui_ctx *ui, cui_shaped_paragraph *p) {
     }
     p->line_count = 0;
 }
+static void cui__shape_paragraph_free(cui_ctx *ui, cui_shaped_paragraph *p) {
+    cui__shape_lines_free(ui, p);
+    cui__free(ui, p->wrap_lines);
+    cui__free(ui, p->text); cui__free(ui, p->offsets); cui__free(ui, p->chars); cui__free(ui, p);
+}
 static void cui__shape_cache_clear(cui_ctx *ui) {
     while (ui->shape_cache) {
         cui_shaped_paragraph *p = ui->shape_cache; ui->shape_cache = p->next;
-        cui__shape_lines_free(ui, p);
-        cui__free(ui, p->wrap_lines);
-        cui__free(ui, p->text); cui__free(ui, p->offsets); cui__free(ui, p->chars); cui__free(ui, p);
+        cui__shape_paragraph_free(ui, p);
     }
+    ui->shape_cache_tail = NULL;
+    cui__free(ui, ui->shape_cache_buckets);
+    ui->shape_cache_buckets = NULL;
     ui->shape_cache_count = 0;
 }
 #if defined(_WIN32) && defined(CUI_TEXT_SHAPING)
@@ -136,30 +148,74 @@ static void cui__maybe_load_win32_arabic_fallback(cui_ctx *ui, const char *text,
 }
 #endif
 
+static uint64_t cui__shape_hash(const char *text, int len, int base) {
+    uint64_t h = 1469598103934665603ull ^ (uint64_t)(uint32_t)(base + 2);
+    for (int i = 0; i < len; i++) {
+        h ^= (unsigned char)text[i];
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
+static void cui__shape_lru_unlink(cui_ctx *ui, cui_shaped_paragraph *p) {
+    if (p->prev) p->prev->next = p->next;
+    else ui->shape_cache = p->next;
+    if (p->next) p->next->prev = p->prev;
+    else ui->shape_cache_tail = p->prev;
+    p->prev = p->next = NULL;
+}
+
+static void cui__shape_lru_push_front(cui_ctx *ui, cui_shaped_paragraph *p) {
+    p->prev = NULL;
+    p->next = ui->shape_cache;
+    if (ui->shape_cache) ui->shape_cache->prev = p;
+    else ui->shape_cache_tail = p;
+    ui->shape_cache = p;
+}
+
+static void cui__shape_hash_unlink(cui_ctx *ui, cui_shaped_paragraph *p) {
+    if (!ui->shape_cache_buckets) return;
+    size_t b = (size_t)(p->hash & (CUI__SHAPE_CACHE_BUCKETS - 1));
+    cui_shaped_paragraph **link = &ui->shape_cache_buckets[b];
+    while (*link) {
+        if (*link == p) { *link = p->hash_next; p->hash_next = NULL; return; }
+        link = &(*link)->hash_next;
+    }
+}
+
 static cui_shaped_paragraph *cui__paragraph(cui_ctx *ui, const char *text, int len, int base) {
 #if defined(_WIN32) && defined(CUI_TEXT_SHAPING)
     cui__maybe_load_win32_arabic_fallback(ui, text, len);
 #endif
-    cui_shaped_paragraph **link = &ui->shape_cache;
-    while (*link) {
-        cui_shaped_paragraph *p = *link;
-        if (p->len == len && p->requested_base == base && !memcmp(p->text, text, (size_t)len)) {
-            *link = p->next; p->next = ui->shape_cache; ui->shape_cache = p; return p;
+    uint64_t h = cui__shape_hash(text, len, base);
+    size_t bucket = (size_t)(h & (CUI__SHAPE_CACHE_BUCKETS - 1));
+    if (ui->shape_cache_buckets) {
+        for (cui_shaped_paragraph *p = ui->shape_cache_buckets[bucket]; p; p = p->hash_next) {
+            if (p->hash == h && p->len == len && p->requested_base == base && !memcmp(p->text, text, (size_t)len)) {
+                if (p != ui->shape_cache) {
+                    cui__shape_lru_unlink(ui, p);
+                    cui__shape_lru_push_front(ui, p);
+                }
+                return p;
+            }
         }
-        link = &p->next;
+    } else {
+        ui->shape_cache_buckets = cui__alloc(ui, CUI__SHAPE_CACHE_BUCKETS * sizeof *ui->shape_cache_buckets);
+        if (!ui->shape_cache_buckets) return NULL;
+        memset(ui->shape_cache_buckets, 0, CUI__SHAPE_CACHE_BUCKETS * sizeof *ui->shape_cache_buckets);
     }
-    /* Bound retained text; evict the least recently used paragraph. */
-    if (ui->shape_cache_count == 64) {
-        link = &ui->shape_cache;
-        while ((*link)->next) link = &(*link)->next;
-        cui_shaped_paragraph *p = *link; *link = NULL;
-        cui__free(ui, p->wrap_lines);
-        cui__shape_lines_free(ui, p); cui__free(ui, p->text); cui__free(ui, p->offsets);
-        cui__free(ui, p->chars); cui__free(ui, p); ui->shape_cache_count--;
+    /* Bound retained text; evict the least recently used paragraph in O(1). */
+    if (ui->shape_cache_count >= CUI__SHAPE_CACHE_CAP && ui->shape_cache_tail) {
+        cui_shaped_paragraph *old = ui->shape_cache_tail;
+        cui__shape_lru_unlink(ui, old);
+        cui__shape_hash_unlink(ui, old);
+        cui__shape_paragraph_free(ui, old);
+        ui->shape_cache_count--;
     }
     cui_shaped_paragraph *p = cui__alloc(ui, sizeof *p);
     if (!p) return NULL;
     memset(p, 0, sizeof *p);
+    p->hash = h;
     p->text = cui__alloc(ui, (size_t)len + 1);
     p->offsets = cui__alloc(ui, ((size_t)len + 1) * sizeof *p->offsets);
     p->chars = cui__alloc(ui, ((size_t)len + 1) * sizeof *p->chars);
@@ -173,7 +229,10 @@ static cui_shaped_paragraph *cui__paragraph(cui_ctx *ui, const char *text, int l
     }
     p->offsets[p->count] = len; p->len = len; p->requested_base = base;
     p->base = cui__bidi_paragraph(p->chars, p->count, base);
-    p->next = ui->shape_cache; ui->shape_cache = p; ui->shape_cache_count++;
+    cui__shape_lru_push_front(ui, p);
+    p->hash_next = ui->shape_cache_buckets[bucket];
+    ui->shape_cache_buckets[bucket] = p;
+    ui->shape_cache_count++;
     return p;
 }
 #endif

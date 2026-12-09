@@ -63,9 +63,25 @@ static void cui__paint_voice_wave(cui_ctx *ui, cui_node *nd, void *data) {
     float P = p->pitch, left;
     int n = cui__vw_columns(r, P, &left);
     if (n <= 0) return;
+    int c0 = 0, c1 = n;
+    if (ui->dl.clip_depth > 0 && ui->dl.xform_depth > 0) {
+        cui_rect clip_px = ui->dl.clip_stack[ui->dl.clip_depth - 1];
+        cui_rect vr = cui__xform_rect(ui, r);
+        if (vr.x + vr.w <= clip_px.x || vr.x >= clip_px.x + clip_px.w ||
+            vr.y + vr.h <= clip_px.y || vr.y >= clip_px.y + clip_px.h) {
+            return;
+        }
+        cui_xform xf = ui->dl.xform_stack[ui->dl.xform_depth - 1];
+        if (xf.scale > 0.0f) {
+            float cl = (clip_px.x - xf.ox) / xf.scale;
+            float cr_x = (clip_px.x + clip_px.w - xf.ox) / xf.scale;
+            c0 = CUI_MAX(0, (int)floorf((cl - left) / P) - 1);
+            c1 = CUI_MIN(n, (int)ceilf((cr_x - left) / P) + 1);
+        }
+    }
     const int half = CUI__VW_ROWS / 2;
     float cy = r.y + r.h * 0.5f, dot = P * 0.32f;   /* 2.3 points across at the default pitch */
-    for (int c = 0; c < n; c++) {
+    for (int c = c0; c < c1; c++) {
         float x = left + (c + 0.5f) * P, v = -1, fade = 1;
         int owner = 0;
         if (p->clip) v = p->count > 0 ? cui__vw_bucket(p->lv, p->own, p->count, c, n, &owner) : -1;
