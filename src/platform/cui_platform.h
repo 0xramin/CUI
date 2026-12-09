@@ -64,6 +64,11 @@ void cui__plat_present(cui_app *app, const void *bgra, int w, int h, int stride)
 /* software: shows only the part (x, y, pw, ph) of the buffer that changed; false when the
  * backend cannot, and the whole buffer is shown instead */
 bool cui__plat_present_part(cui_app *app, const void *bgra, int w, int h, int stride, int x, int y, int pw, int ph);
+#if defined(_WIN32)
+bool cui__plat_vsync_wait(cui_app *app);
+void cui__plat_vsync_idle(cui_app *app);
+void *cui__plat_sw_surface(cui_app *app, int width, int height, int *stride);
+#endif
 void cui__plat_wait(cui_app *app, double timeout);   /* < 0 waits for the next event */
 void cui__plat_metrics(cui_app *app, float *w, float *h, float *scale, int *fb_w, int *fb_h);
 void cui__plat_set_title(cui_app *app, const char *title);

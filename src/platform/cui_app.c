@@ -334,19 +334,44 @@ void cui__app_render(cui_app *app) {
         cui__plat_gl_swap(app);
         app->force_present = false;
     } else {
-        if (w != app->sw_w || h != app->sw_h) {
-            free(app->sw_pixels);
-            app->sw_pixels = malloc((size_t)w * (size_t)h * 4);
-            app->sw_w = w; app->sw_h = h;
+        int sw_stride = w * 4;
+        void *target = NULL;
+#if defined(_WIN32)
+        target = cui__plat_sw_surface(app, w, h, &sw_stride);
+#endif
+        if (target) {
+            if (app->sw_pixels) {
+                free(app->sw_pixels);
+                app->sw_pixels = NULL;
+                app->sw_w = app->sw_h = 0;
+            }
+        } else {
+            if (w != app->sw_w || h != app->sw_h) {
+                free(app->sw_pixels);
+                app->sw_pixels = malloc((size_t)w * (size_t)h * 4);
+                app->sw_w = w; app->sw_h = h;
+            }
+            if (!app->sw_pixels) return;
+            target = app->sw_pixels;
+            sw_stride = w * 4;
         }
-        if (!app->sw_pixels) return;
-        cui_sw_render(app->sw, dd, app->sw_pixels, w, h, w * 4, CUI_SW_BGRA);
-        int dx, dy, dw, dh;
-        bool changed = cui_sw_last_damage(app->sw, &dx, &dy, &dw, &dh);
+        cui_sw_hint_scroll(app->sw, app->ui);
+        cui_sw_render(app->sw, dd, target, w, h, sw_stride, CUI_SW_BGRA);
+        int rects[16][4];
+        int nrects = cui_sw_last_damage_rects(app->sw, rects, 16);
         bool full = app->force_present || !app->presented_once;
         app->force_present = false;   /* the presenter can request a retry on the next redraw */
-        if (full || (changed && !cui__plat_present_part(app, app->sw_pixels, w, h, w * 4, dx, dy, dw, dh)))
-            cui__plat_present(app, app->sw_pixels, w, h, w * 4);
+        if (full) {
+            cui__plat_present(app, target, w, h, sw_stride);
+        } else if (nrects > 0) {
+            for (int i = 0; i < nrects; i++) {
+                if (!cui__plat_present_part(app, target, w, h, sw_stride,
+                                           rects[i][0], rects[i][1], rects[i][2], rects[i][3])) {
+                    cui__plat_present(app, target, w, h, sw_stride);
+                    break;
+                }
+            }
+        }
     }
     app->presented_once = true;
     app->last_present = cui__plat_now();
@@ -407,13 +432,24 @@ bool cui_app_frame(cui_app *app) {
             }
         }
         if ((!app->gl && !app->gpu) || app->desc.no_vsync || app->vsync_off || app->present_fast) {
-            /* one frame per period, counted from when the last one began; events that come
-             * in the meantime are taken in but do not start the frame early */
-            double until = app->last_time + 1.0 / (app->desc.no_vsync && app->hz < 120 ? 120 : app->hz);
-            for (double left = until - now; left > 0.0005 && app->running; left = until - cui__plat_now())
-                cui__plat_wait(app, left);
+#if defined(_WIN32)
+            bool vblank_waited = (!app->gl && !app->gpu && !app->desc.no_vsync && !app->present_fast)
+                ? cui__plat_vsync_wait(app)
+                : false;
+            if (!vblank_waited)
+#endif
+            {
+                /* one frame per period, counted from when the last one began; events that come
+                 * in the meantime are taken in but do not start the frame early */
+                double until = app->last_time + 1.0 / (app->desc.no_vsync && app->hz < 120 ? 120 : app->hz);
+                for (double left = until - now; left > 0.0005 && app->running; left = until - cui__plat_now())
+                    cui__plat_wait(app, left);
+            }
         }
     } else {
+#if defined(_WIN32)
+        cui__plat_vsync_idle(app);
+#endif
         app->pace_frames = 0;
         app->pace_fast = 0;
         float wake = cui_next_wakeup(ui);

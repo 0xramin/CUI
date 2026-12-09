@@ -376,7 +376,18 @@ typedef struct cui_scroll_state {
     bool hover_bar;
     cui_color fade;             /* edge fade color, alpha 0 for none */
     float laid_y;               /* y when last laid out, which the rectangles of last frame show */
+    float prev_scroll_x, prev_scroll_y;
+    cui_rect prev_rect;
+    bool has_prev;
 } cui_scroll_state;
+
+enum { CUI__MAX_SCROLL_BLITS = 4 };
+typedef struct cui_scroll_blit_hint {
+    int x0, y0, x1, y1;
+    int dy_px;
+    int scroll_y_px;
+    int cmd_first, cmd_last;
+} cui_scroll_blit_hint;
 
 int cui__node_new(cui_ctx *ui, cui_id id);
 /* Code, numbers, times and key combinations read left to right even in a right-to-left
@@ -662,6 +673,7 @@ struct cui_ctx {
     cui_direction text_direction;
 #endif
     bool text_unshaped;             /* editing keeps logical glyph positions */
+    bool win32_rtl_fb_loaded;
     cui_font_data *fonts; int font_count, font_cap;
     cui_font roles[5];
     cui_glyph *glyphs; int glyph_count, glyph_cap;
@@ -677,6 +689,8 @@ struct cui_ctx {
     /* drawing */
     cui_draw_list dl;
     cui_draw_data draw_data;
+    cui_scroll_blit_hint scroll_blits[CUI__MAX_SCROLL_BLITS];
+    int scroll_blit_count;
 
     /* widgets */
     cui_popup popups[32]; int popup_count;

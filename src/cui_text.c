@@ -60,7 +60,86 @@ static void cui__shape_cache_clear(cui_ctx *ui) {
     }
     ui->shape_cache_count = 0;
 }
+#if defined(_WIN32) && defined(CUI_TEXT_SHAPING)
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <windows.h>
+
+static INIT_ONCE cui__win32_arabic_once = INIT_ONCE_STATIC_INIT;
+static unsigned char *cui__win32_arabic_bytes = NULL;
+static size_t cui__win32_arabic_size = 0;
+
+static void cui__win32_arabic_atexit(void) {
+    free(cui__win32_arabic_bytes);
+    cui__win32_arabic_bytes = NULL;
+    cui__win32_arabic_size = 0;
+}
+
+static BOOL CALLBACK cui__win32_arabic_load_once(PINIT_ONCE once, PVOID param, PVOID *ctx) {
+    (void)once; (void)param; (void)ctx;
+    static const char *paths[] = {
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        "C:\\Windows\\Fonts\\tahoma.ttf",
+        "C:\\Windows\\Fonts\\arial.ttf"
+    };
+    for (int i = 0; i < 3; i++) {
+        FILE *f = fopen(paths[i], "rb");
+        if (!f) continue;
+        fseek(f, 0, SEEK_END);
+        long n = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (n > 1024 && n < 32 * 1024 * 1024) {
+            unsigned char *buf = malloc((size_t)n);
+            if (buf && fread(buf, 1, (size_t)n, f) == (size_t)n) {
+                cui__win32_arabic_bytes = buf;
+                cui__win32_arabic_size = (size_t)n;
+                atexit(cui__win32_arabic_atexit);
+                fclose(f);
+                return TRUE;
+            }
+            free(buf);
+        }
+        fclose(f);
+    }
+    return TRUE;
+}
+
+static inline bool cui__is_arabic_codepoint(uint32_t cp) {
+    return (cp >= 0x0600u && cp <= 0x06FFu) ||
+           (cp >= 0x0750u && cp <= 0x077Fu) ||
+           (cp >= 0x08A0u && cp <= 0x08FFu) ||
+           (cp >= 0xFB50u && cp <= 0xFDFFu) ||
+           (cp >= 0xFE70u && cp <= 0xFEFFu);
+}
+
+static void cui__maybe_load_win32_arabic_fallback(cui_ctx *ui, const char *text, int len) {
+    if (ui->win32_rtl_fb_loaded || ui->roles[CUI_FONT_BODY] < 0 || !text || len <= 0) return;
+    bool has_arabic = false;
+    for (int p = 0; p < len; ) {
+        unsigned char b = (unsigned char)text[p];
+        if (b < 0x80u) { p++; continue; }
+        uint32_t cp = 0;
+        int n = cui__utf8_decode(text + p, len - p, &cp);
+        p += (n > 0 ? n : 1);
+        if (cui__is_arabic_codepoint(cp)) { has_arabic = true; break; }
+    }
+    if (!has_arabic) return;
+    ui->win32_rtl_fb_loaded = true;
+    InitOnceExecuteOnce(&cui__win32_arabic_once, cui__win32_arabic_load_once, NULL, NULL);
+    if (!cui__win32_arabic_bytes || cui__win32_arabic_size == 0) return;
+    cui_font fb = cui_font_load_memory(ui, cui__win32_arabic_bytes, cui__win32_arabic_size, false);
+    if (fb >= 0) {
+        cui_font_add_fallback(ui, CUI_FONT_BODY, fb);
+        cui_font_add_fallback(ui, CUI_FONT_MEDIUM, fb);
+    }
+}
+#endif
+
 static cui_shaped_paragraph *cui__paragraph(cui_ctx *ui, const char *text, int len, int base) {
+#if defined(_WIN32) && defined(CUI_TEXT_SHAPING)
+    cui__maybe_load_win32_arabic_fallback(ui, text, len);
+#endif
     cui_shaped_paragraph **link = &ui->shape_cache;
     while (*link) {
         cui_shaped_paragraph *p = *link;
@@ -435,6 +514,8 @@ static bool cui__iter_next(cui__glyph_iter *it) {
 #ifdef CUI_TEXT_SHAPING
 bool cui__text_has_rtl(const char *text, int len) {
     for (int p = 0; p < len;) {
+        unsigned char c = (unsigned char)text[p];
+        if (c < 0x80u) { p++; continue; }
         uint32_t cp;
         p += cui__utf8_decode(text + p, len - p, &cp);
         if ((cp >= 0x590 && cp <= 0x8ff) || (cp >= 0xfb1d && cp <= 0xfdff) ||
