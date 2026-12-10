@@ -107,6 +107,11 @@ if(CUI_WITH_APP)
         set_tests_properties(cui_test_title_bar_win32_scaled PROPERTIES ENVIRONMENT "CUI_SCALE=1.5;CUI_RENDERER=software")
         set_tests_properties(cui_test_title_bar_win32 cui_test_title_bar_win32_scaled PROPERTIES TIMEOUT 30)
 
+        add_executable(cui_test_live_frame_win32 test_live_frame_win32.c)
+        target_link_libraries(cui_test_live_frame_win32 PRIVATE cui::cui)
+        add_test(NAME cui_test_live_frame_win32 COMMAND cui_test_live_frame_win32)
+        set_tests_properties(cui_test_live_frame_win32 PROPERTIES TIMEOUT 30 ENVIRONMENT "CUI_RENDERER=software;CUI_SCALE=1")
+
         add_executable(cui_test_save_directory test_save_directory.c)
         target_link_libraries(cui_test_save_directory PRIVATE cui::cui advapi32)
         add_test(NAME cui_test_save_directory COMMAND cui_test_save_directory)

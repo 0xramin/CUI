@@ -38,6 +38,7 @@ static void frame(cui_ctx *ui, void *) {
 int cpp_app() {   // not called here: it opens a window
     cui_app_desc desc{};
     desc.title = "My app";
+    cui_app_set_live_frame(nullptr, frame, nullptr);
     return cui_app_run(&desc, frame, nullptr);
 }
 

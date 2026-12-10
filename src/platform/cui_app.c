@@ -367,6 +367,7 @@ static void cui__app_begin(cui_app *app) {
 }
 
 bool cui_app_frame(cui_app *app) {
+    if (app->in_live_resize) return app->running;   /* from a live frame: that frame stays open */
     if (app->in_frame) {
         cui__app_render(app);
         if (!app->discard_frame && app->screenshot_path && ++app->frames >= app->screenshot_frames) {
@@ -425,6 +426,13 @@ bool cui_app_frame(cui_app *app) {
     return true;
 }
 
+/** Sets the function that draws while a backend's resize loop holds cui_app_frame. */
+void cui_app_set_live_frame(cui_app *app, void (*frame)(cui_ctx *ui, void *user), void *user) {
+    if (!app) return;
+    app->frame_cb = frame;
+    app->frame_user = frame ? user : NULL;
+}
+
 void cui__app_live_frame(cui_app *app) {
     /* called by backends while the OS runs a modal resize loop */
     if (!app->frame_cb || app->in_live_resize) {
@@ -444,8 +452,7 @@ void cui__app_live_frame(cui_app *app) {
 
 static int cui__app_run(cui_app *app, void (*frame)(cui_ctx *ui, void *user), void *user) {
     if (!app) return 1;
-    app->frame_cb = frame;
-    app->frame_user = user;
+    cui_app_set_live_frame(app, frame, user);
     while (cui_app_frame(app)) {
         if (frame) frame(app->ui, user);
     }
