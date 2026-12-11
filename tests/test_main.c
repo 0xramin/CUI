@@ -1348,11 +1348,13 @@ static void test_image_load_memory(void) {
     remove(path);
     int w = -1, h = -1;
     cui_texture tex = cui_image_load_memory(ui, file, size, &w, &h);
-    if (!from_path) {
-        printf("  skip: this build has no image decoder\n");
-        CHECK(tex == 0);
-    } else {
-        cui_image_destroy(ui, from_path);
+#ifndef CUI_TEST_IMAGE_DECODER
+    printf("  built without an image decoder: both loads return 0\n");
+    CHECK(from_path == 0 && tex == 0);
+#else
+    {
+        CHECK(from_path != 0);
+        if (from_path) cui_image_destroy(ui, from_path);
         CHECK(tex != 0 && w == 2 && h == 2);
         uint8_t fb[sizeof px];
         for (int i = 0; i < 3; i++) {
@@ -1366,6 +1368,7 @@ static void test_image_load_memory(void) {
         CHECK(fb[15] > 0);                /* and the half transparent one is drawn */
         if (tex) cui_image_destroy(ui, tex);
     }
+#endif
     /* what isn't an image, or isn't all there, makes no texture and leaves w and h alone */
     w = h = -1;
     CHECK(cui_image_load_memory(ui, "not an image", 12, &w, &h) == 0);
