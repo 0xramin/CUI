@@ -366,6 +366,7 @@ static void cui__app_begin(cui_app *app) {
     app->in_frame = true;
 }
 
+/** Present the previous frame and start the next one, leaving an active live frame untouched. */
 bool cui_app_frame(cui_app *app) {
     if (app->in_live_resize) return app->running;   /* from a live frame: that frame stays open */
     if (app->in_frame) {
@@ -450,6 +451,7 @@ void cui__app_live_frame(cui_app *app) {
     app->in_live_resize = false;
 }
 
+/** Use the same callback for ordinary and live frames, then destroy the app on exit. */
 static int cui__app_run(cui_app *app, void (*frame)(cui_ctx *ui, void *user), void *user) {
     if (!app) return 1;
     cui_app_set_live_frame(app, frame, user);

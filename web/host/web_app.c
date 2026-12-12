@@ -49,6 +49,7 @@ cui_app *cui_app_create_with_backdrop(const cui_app_desc *desc, cui_window_backd
 void cui_app_destroy(cui_app *app) { (void)app; }
 bool cui_app_frame(cui_app *app) { (void)app; return false; }
 cui_ctx *cui_app_ui(cui_app *app) { (void)app; return NULL; }
+/** Ignore live frame registration because the browser owns the resize loop. */
 void cui_app_set_live_frame(cui_app *app, void (*frame)(cui_ctx *ui, void *user), void *user) { (void)app; (void)frame; (void)user; }
 void cui_app_quit(cui_app *app) { (void)app; }
 void cui_app_set_title(cui_app *app, const char *title) { (void)app; (void)title; }
