@@ -775,6 +775,7 @@ static void cui__x11_xdnd_selection(cui_app *app, XSelectionEvent *se) {
     x->xdnd_source = 0;
 }
 
+/** Dispatch X11 events, including the window manager's delete request. */
 static void cui__x11_event(cui_app *app, XEvent *ev) {
     cui__x11 *x = cui__x(app);
     cui_ctx *ui = app->ui;

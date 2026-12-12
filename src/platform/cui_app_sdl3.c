@@ -396,6 +396,7 @@ static void cui__sdl3_drop_flush(cui_app *app) {
     cui__sdl3_drop_clear(s);
 }
 
+/** Dispatch SDL3 input, window events and quit requests to the app. */
 static void cui__sdl3_event(cui_app *app, SDL_Event *e) {
     cui_ctx *ui = app->ui;
     cui__sdl3 *s = cui__s3(app);

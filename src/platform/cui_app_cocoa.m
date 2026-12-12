@@ -219,10 +219,9 @@ static void cui__mac_wake(void) {
 }
 
 @implementation CUIPlat
+/** Let the app handle the close request while it still owns the window. */
 - (BOOL)windowShouldClose:(NSWindow *)w { (void)w; cui__app_request_close(self.app); return NO; }
-/* Quit from the menu, Cmd-Q, the Dock or AppleScript ends cui_app_run (or makes cui_app_frame
- * return false) the way closing the window does, so the code after it runs. AppKit's default
- * would call exit() from inside the event loop. SDL2 and GLFW answer the same way. */
+/** Route Quit through the close policy and wake the loop instead of letting AppKit exit. */
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     (void)sender;
     cui__app_request_close(self.app);

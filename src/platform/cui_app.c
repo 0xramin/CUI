@@ -570,6 +570,7 @@ bool cui__app_window_frame(void *user, cui_window_frame *frame) {
     return true;
 }
 
+/** Route title bar buttons through the same window operations as native controls. */
 void cui__app_window_button(void *user, cui_window_button button) {
     cui_app *app = user;
     switch (button) {

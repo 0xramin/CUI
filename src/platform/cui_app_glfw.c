@@ -111,6 +111,7 @@ static void cb_char(GLFWwindow *w, unsigned int cp) {
     cui_input_text(cui__glfw_app(w)->ui, buf);
 }
 static void cb_focus(GLFWwindow *w, int f) { cui_input_focus(cui__glfw_app(w)->ui, f != 0); }
+/** Handle a GLFW close request and clear its flag if the app stays open. */
 static void cb_close(GLFWwindow *w) {
     cui_app *app = cui__glfw_app(w);
     cui__app_request_close(app);

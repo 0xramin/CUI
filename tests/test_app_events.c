@@ -26,18 +26,20 @@
 
 static int failures;
 
+/** Report one check and retain failures for the exit status. */
 static void expect(bool ok, const char *what) {
     printf("%s: %s\n", ok ? "ok" : "fail", what);
     if (!ok) failures++;
 }
 
 #ifdef _WIN32
-/* What the system's close button sends. */
+/** Post the message sent by the system close button. */
 static bool post_close(cui_app *app) {
     return PostMessageW(cui_app_native_window(app), WM_CLOSE, 0, 0) != 0;
 }
 #else
 #if defined(CUI_EVENTS_SDL2)
+/** Queue an SDL2 close event for this window. */
 static bool post_close(cui_app *app) {
     SDL_Event event = { 0 };
     event.type = SDL_WINDOWEVENT;
@@ -46,6 +48,7 @@ static bool post_close(cui_app *app) {
     return event.window.windowID && SDL_PushEvent(&event) == 1;
 }
 #elif defined(CUI_EVENTS_SDL3)
+/** Queue an SDL3 close request for this window. */
 static bool post_close(cui_app *app) {
     SDL_Event event = { 0 };
     event.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
@@ -53,7 +56,7 @@ static bool post_close(cui_app *app) {
     return event.window.windowID && SDL_PushEvent(&event);
 }
 #elif defined(CUI_EVENTS_GLFW)
-/* GLFW sets the flag before calling the handler. Setting it alone calls no handler. */
+/** Set the close flag and invoke the callback in the order GLFW uses. */
 static bool post_close(cui_app *app) {
     GLFWwindow *win = cui_app_native_window(app);
     GLFWwindowclosefun close = glfwSetWindowCloseCallback(win, NULL);
@@ -61,7 +64,6 @@ static bool post_close(cui_app *app) {
     glfwSetWindowCloseCallback(win, close);
     glfwSetWindowShouldClose(win, GLFW_TRUE);
     close(win);
-    cui_request_redraw(cui_app_ui(app));
     return true;
 }
 #elif defined(CUI_EVENTS_WAYLAND)
@@ -69,6 +71,7 @@ static bool post_close(cui_app *app) {
  * in this executable so a hidden window can exercise it under any compositor. */
 static struct wl_proxy *toplevel;
 
+/** Forward listener registration and remember the test window's toplevel. */
 int wl_proxy_add_listener(struct wl_proxy *proxy, void (**listener)(void), void *data) {
     union {
         void *address;
@@ -80,16 +83,17 @@ int wl_proxy_add_listener(struct wl_proxy *proxy, void (**listener)(void), void 
     return result;
 }
 
+/** Deliver a compositor close through the registered xdg-shell listener. */
 static bool post_close(cui_app *app) {
+    (void)app;
     if (!toplevel) return false;
     const struct xdg_toplevel_listener *listener = wl_proxy_get_listener(toplevel);
     if (!listener || !listener->close) return false;
     listener->close(wl_proxy_get_user_data(toplevel), (struct xdg_toplevel *)toplevel);
-    cui_request_redraw(cui_app_ui(app));
     return true;
 }
 #else
-/* What a window manager sends for the close button, from a connection of its own. */
+/** Send WM_DELETE_WINDOW from a separate X11 connection like a window manager. */
 static bool post_close(cui_app *app) {
     Display *display = XOpenDisplay(NULL);
     if (!display) return false;
@@ -107,10 +111,40 @@ static bool post_close(cui_app *app) {
 #endif
 #endif
 
+#if defined(CUI_EVENTS_GLFW) || defined(CUI_EVENTS_WAYLAND)
+/** Check the synchronous callback before the next frame consumes its redraw request. */
+static bool test_idle_close(cui_app *app) {
+    cui_ctx *ui = cui_app_ui(app);
+    for (int i = 0; i < 10 && cui_needs_redraw(ui); i++) {
+        if (!cui_app_frame(app)) {
+            expect(false, "keep the window open while it settles");
+            return false;
+        }
+    }
+    bool idle = !cui_needs_redraw(ui) && cui_next_wakeup(ui) < 0;
+    expect(idle, "the window has no pending redraw or timer before close");
+    if (!idle) return false;
+    bool posted = post_close(app);
+    expect(posted, "deliver the close callback");
+    if (!posted) return false;
+    bool redraw = cui_needs_redraw(ui);
+    expect(redraw, "an intercepted close requests a redraw on an idle window");
+    return redraw;
+}
+#endif
+
+/** Check interception, read-once semantics, disabling interception and explicit quit. */
 static void test_intercepted_close(cui_app *app) {
     cui_app_set_intercept_close(app, true);
     expect(!cui_app_close_requested(app), "no close request at first");
-    expect(post_close(app) && cui_app_frame(app), "an intercepted close keeps the loop running");
+#if defined(CUI_EVENTS_GLFW) || defined(CUI_EVENTS_WAYLAND)
+    if (!test_idle_close(app)) return;   /* the next frame could wait indefinitely */
+#else
+    bool posted = post_close(app);
+    expect(posted, "post the close request");
+    if (!posted) return;
+#endif
+    expect(cui_app_frame(app), "an intercepted close keeps the loop running");
 #ifdef CUI_EVENTS_GLFW
     expect(!glfwWindowShouldClose(cui_app_native_window(app)), "interception clears GLFW's close flag");
 #endif
@@ -135,6 +169,7 @@ static void test_intercepted_close(cui_app *app) {
     expect(!cui_app_frame(app), "cui_app_quit ends an intercepting loop");
 }
 
+/** Exercise intercepted and default close behavior in separate windows. */
 int main(void) {
 #if defined(CUI_EVENTS_WAYLAND)
     if (!getenv("WAYLAND_DISPLAY") && !getenv("WAYLAND_SOCKET")) return 77;

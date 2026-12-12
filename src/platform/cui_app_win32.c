@@ -775,6 +775,7 @@ static void cui__win32_transition(cui_app *app) {
     if (!w->swap_fast) { w->set_swap_interval(0); w->swap_fast = true; app->present_fast = true; }
 }
 
+/** Dispatch Win32 window messages and let the app handle WM_CLOSE. */
 static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     cui_app *app = (cui_app *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (!app) {

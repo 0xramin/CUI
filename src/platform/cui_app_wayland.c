@@ -505,6 +505,7 @@ static void cui__wl_toggle_maximized(cui__wl *w) {
     else xdg_toplevel_set_maximized(w->toplevel);
 }
 
+/** Handle pointer buttons on the client-side title bar and resize borders. */
 static void cui__wl_decoration_button(cui__wl *w, uint32_t serial, uint32_t button, bool down) {
     if (w->over == CUI__WL_OVER_BORDER) {
         if (down && button == 0x110) xdg_toplevel_resize(w->toplevel, w->seat, serial, cui__wl_border_edge(w));
@@ -1105,6 +1106,7 @@ static void cui__wl_toplevel_configure(void *data, struct xdg_toplevel *t, int32
     }
 }
 
+/** Forward the compositor's close request to the app. */
 static void cui__wl_toplevel_close(void *data, struct xdg_toplevel *t) {
     cui__wl *w = data;
     w->events++;

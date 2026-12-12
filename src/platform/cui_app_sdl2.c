@@ -266,6 +266,7 @@ static int cui__sdl_mods(Uint16 m) {
     return r;
 }
 
+/** Dispatch SDL2 input, window events and quit requests to the app. */
 static void cui__sdl_event(cui_app *app, SDL_Event *e) {
     cui_ctx *ui = app->ui;
     switch (e->type) {
