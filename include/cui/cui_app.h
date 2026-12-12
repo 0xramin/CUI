@@ -149,6 +149,14 @@ CUI_API void cui_app_set_live_frame(cui_app *app, void (*frame)(cui_ctx *ui, voi
  * cui_app_run callback reaches its window: cui_app_quit(NULL). */
 /* Ends the loop after the current frame: cui_app_frame returns false, cui_app_run returns. */
 CUI_API void cui_app_quit(cui_app *app);
+/* Lets the app ask before the window closes, for unsaved work. With intercept on, a request
+ * to close (the close button, Alt+F4, Cmd-Q, cui_title_bar's close button) keeps the loop
+ * running; cui_app_close_requested then returns true once, and cui_app_quit closes. Turning
+ * it off drops a pending request. Call on the window thread. */
+CUI_API void cui_app_set_intercept_close(cui_app *app, bool intercept);
+/* True once after a close request while interception is on; requests before the call
+ * count as one. */
+CUI_API bool cui_app_close_requested(cui_app *app);
 CUI_API void cui_app_set_title(cui_app *app, const char *title);
 /* Switches between the native caption (false) and a caption drawn with
  * cui_title_bar (true) on the existing window. Call on the window thread. If

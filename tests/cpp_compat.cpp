@@ -40,6 +40,8 @@ int cpp_app() {   // not called here: it opens a window
     cui_app_desc desc{};
     desc.title = "My app";
     cui_app_set_live_frame(nullptr, frame, nullptr);
+    cui_app_set_intercept_close(nullptr, false);
+    (void)cui_app_close_requested(nullptr);
     return cui_app_run(&desc, frame, nullptr);
 }
 

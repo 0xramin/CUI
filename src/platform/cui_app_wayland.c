@@ -526,7 +526,7 @@ static void cui__wl_decoration_button(cui__wl *w, uint32_t serial, uint32_t butt
         return;
     }
     if (over && over == w->bar_pressed) {
-        if (over == 1) w->app->running = false;
+        if (over == 1) cui__app_request_close(w->app);
         else if (over == 2) cui__wl_toggle_maximized(w);
         else xdg_toplevel_set_minimized(w->toplevel);
     }
@@ -1109,7 +1109,7 @@ static void cui__wl_toplevel_close(void *data, struct xdg_toplevel *t) {
     cui__wl *w = data;
     w->events++;
     (void)t;
-    w->app->running = false;
+    cui__app_request_close(w->app);
 }
 
 static const struct xdg_toplevel_listener cui__wl_toplevel_listener = { cui__wl_toplevel_configure, cui__wl_toplevel_close };

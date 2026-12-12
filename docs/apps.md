@@ -88,6 +88,32 @@ cui_app *next = cui_app_create(&(cui_app_desc){ .title = "Notes", .placement = &
 
 A placement holds the size and place the window has when it is neither maximized nor minimized, and whether it is maximized, so a window closed maximized reopens maximized and restores to its normal size. For a minimized window it holds the state the window comes back in: one closed from the taskbar reopens maximized if it was minimized from maximized. The size is in points; the position is the top-left corner of the window's content in desktop coordinates (pixels on Windows and X11, points on macOS), only to be passed back. A place on a monitor that is no longer there is left to the system. Wayland lets a window neither read nor choose its place: there `has_position` is false and the compositor places the window.
 
+### Asking before it closes
+
+An app with unsaved work can keep the window open when the user closes it, and ask first. With `cui_app_set_intercept_close(app, true)`, a request to close keeps the loop running and `cui_app_close_requested(app)` returns true once; `cui_app_quit(app)` then closes the window. Requests that come before the app reads the flag count as one.
+
+```c
+cui_app_set_intercept_close(app, true);
+bool asking = false;
+while (cui_app_frame(app)) {
+    cui_ctx *ui = cui_app_ui(app);
+    if (cui_app_close_requested(app)) {
+        if (saved) cui_app_quit(app);
+        else asking = true;
+    }
+    cui_dialog(ui, "Save changes?", &asking) {
+        cui_dialog_footer(ui) {
+            if (cui_button(ui, "Don't save")) cui_app_quit(app);
+            if (cui_button(ui, "Cancel")) asking = false;
+            if (cui_button(ui, "Save", .variant = CUI_BUTTON_PRIMARY) && save()) cui_app_quit(app);
+        }
+    }
+    /* components */
+}
+```
+
+A request to close is the window's close button, Alt+F4 on Windows and Linux, the close button of [`cui_title_bar`](components-more.md#title-bar), and on macOS also Quit from the menu, Cmd-Q, the Dock and AppleScript. On the SDL backends, Ctrl-C in the terminal that started the app is one too, because SDL reports it as a quit. A `cui_app_run` callback turns it on with `cui_app_set_intercept_close(NULL, true)`. Turning it off drops a pending request. Phones have no close request.
+
 ### Your own title bar
 
 With `.custom_title_bar = true` the system's title bar goes and the app draws one with [`cui_title_bar`](components-more.md#title-bar), with its own controls beside the window buttons. The window keeps its border, shadow and resizing on every edge, the bar's empty space moves it, a double click there maximizes it, and on Windows 11 the maximize button opens the snap layouts. This works on Windows. Everywhere else the system keeps its title bar and `cui_title_bar` is an ordinary bar without window buttons, so the same layout works there. Run [`examples/titlebar.c`](../examples/titlebar.c), and with `--system-frame` to compare.

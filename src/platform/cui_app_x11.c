@@ -783,7 +783,7 @@ static void cui__x11_event(cui_app *app, XEvent *ev) {
     switch (ev->type) {
     case ClientMessage:
         if (cui__x11_xdnd_message(app, &ev->xclient)) break;
-        if ((Atom)ev->xclient.data.l[0] == x->wm_delete) app->running = false;
+        if ((Atom)ev->xclient.data.l[0] == x->wm_delete) cui__app_request_close(app);
         break;
     case SelectionNotify:
         if (ev->xselection.property == x->cui_xdnd || (ev->xselection.selection == x->xdnd_selection)) cui__x11_xdnd_selection(app, &ev->xselection);
