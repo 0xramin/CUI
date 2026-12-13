@@ -87,7 +87,8 @@ typedef struct cui__sw_pool {
     int strip_h;
     int total_strips;
     cui__sw_pool_arg args[32];
-    int workers;
+    int workers;   /* threads running, 1..workers */
+    int asked;     /* threads wanted when it was made */
 } cui__sw_pool;
 
 #define CUI__SW_MAX_DAMAGE_RECTS 16
@@ -437,12 +438,7 @@ static CUI__HOT_INLINE void cui__fill32_fast(uint8_t *p, int n, uint32_t col32) 
         }
     }
 #endif
-    if (((uintptr_t)p & 3u) == 0) {
-        uint32_t *u32 = (uint32_t *)(void *)p;
-        for (int k = 0; k < n; k++) u32[k] = col32;
-    } else {
-        for (int k = 0; k < n; k++) memcpy(p + (size_t)k * 4, &col32, 4);
-    }
+    for (int k = 0; k < n; k++) memcpy(p + (size_t)k * 4, &col32, 4);   /* any alignment, and the buffer may be bytes */
 }
 
 /* One color over a run of pixels. A long run looks each channel up in a table built from the
@@ -853,12 +849,13 @@ static void cui__sw_pool_destroy(cui_sw_renderer *r) {
 }
 
 static cui__sw_pool *cui__sw_pool_ensure(cui_sw_renderer *r, int want_workers) {
-    if (r->pool && r->pool->workers >= want_workers) return r->pool;
+    if (r->pool && r->pool->asked >= want_workers) return r->pool;   /* also when fewer threads could be made: no retry every frame */
     cui__sw_pool_destroy(r);
     if (want_workers < 1) return NULL;
     if (want_workers > 31) want_workers = 31;
     cui__sw_pool *pool = calloc(1, sizeof *pool);
     if (!pool) return NULL;
+    pool->asked = want_workers;
 #if defined(_WIN32)
     pool->done_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
     if (!pool->done_ev) { free(pool); return NULL; }
@@ -878,8 +875,8 @@ static cui__sw_pool *cui__sw_pool_ensure(cui_sw_renderer *r, int want_workers) {
     }
 #else
     if (pthread_mutex_init(&pool->lock, NULL) != 0) { free(pool); return NULL; }
-    for (int i = 1; i <= want_workers; i++) pthread_cond_init(&pool->work_cv[i], NULL);
-    pool->cond_count = want_workers;
+    while (pool->cond_count < want_workers && pthread_cond_init(&pool->work_cv[pool->cond_count + 1], NULL) == 0) pool->cond_count++;
+    want_workers = pool->cond_count;
     if (pthread_cond_init(&pool->done_cv, NULL) != 0) {
         for (int i = 1; i <= pool->cond_count; i++) pthread_cond_destroy(&pool->work_cv[i]);
         pthread_mutex_destroy(&pool->lock); free(pool); return NULL;
@@ -891,8 +888,7 @@ static cui__sw_pool *cui__sw_pool_ensure(cui_sw_renderer *r, int want_workers) {
         pool->workers = i;
     }
 #endif
-    r->pool = pool;
-    if (pool->workers == 0) { cui__sw_pool_destroy(r); return NULL; }
+    r->pool = pool;   /* kept even with no workers: the caller then paints alone */
     return pool;
 }
 
@@ -1067,6 +1063,11 @@ static inline uint64_t cui__sw_pack2f(float a, float b) {
     memcpy(&v, f, 8);
     return v;
 }
+static inline uint64_t cui__sw_word(const unsigned char *p, size_t i) {
+    uint64_t v;
+    memcpy(&v, p + 8 * i, 8);
+    return v;
+}
 static inline uint64_t cui__sw_hash_quad(const cui_vertex q[4], uint64_t seed) {
     if (q[0].y == q[1].y && q[1].x == q[2].x && q[2].y == q[3].y && q[3].x == q[0].x) {
         int mode = (int)(q[0].mode + 0.5f);
@@ -1076,8 +1077,7 @@ static inline uint64_t cui__sw_hash_quad(const cui_vertex q[4], uint64_t seed) {
             memcpy(&c0, &q[0].color, 4);
             uint64_t h = cui__sw_mix(seed, cui__sw_pack2f(q[0].x, q[0].y));
             h = cui__sw_mix(h, cui__sw_pack2f(q[2].x, q[2].y));
-            h = cui__sw_mix(h, cui__sw_pack2f(q[0].u, q[0].v));
-            h = cui__sw_mix(h, cui__sw_pack2f(q[2].u, q[2].v));
+            for (int i = 0; i < 4; i++) h = cui__sw_mix(h, cui__sw_pack2f(q[i].u, q[i].v));   /* the quad path reads q[1].u and q[3].v, the triangle path all four */
             return cui__sw_mix(h, c0 | (0x54ull << 32));
         }
         if (mode == CUI_SHADE_SOLID && memcmp(&q[0].color, &q[1].color, 4) == 0 &&
@@ -1090,19 +1090,19 @@ static inline uint64_t cui__sw_hash_quad(const cui_vertex q[4], uint64_t seed) {
             return cui__sw_mix(h, (uint64_t)ca | ((uint64_t)cb << 32));
         }
     }
-    const uint64_t *u = (const uint64_t *)(const void *)q;
+    const unsigned char *u = (const unsigned char *)q;
     size_t nwords = (4 * sizeof(cui_vertex)) / 8;
     uint64_t h0 = seed, h1 = seed ^ 0x9E3779B97F4A7C15ull;
     uint64_t h2 = seed ^ 0xBF58476D1CE4E5B9ull, h3 = seed ^ 0x94D049BB133111EBull;
     size_t i = 0;
     for (; i + 4 <= nwords; i += 4) {
-        h0 = cui__sw_mix(h0, u[i + 0]);
-        h1 = cui__sw_mix(h1, u[i + 1]);
-        h2 = cui__sw_mix(h2, u[i + 2]);
-        h3 = cui__sw_mix(h3, u[i + 3]);
+        h0 = cui__sw_mix(h0, cui__sw_word(u, i + 0));
+        h1 = cui__sw_mix(h1, cui__sw_word(u, i + 1));
+        h2 = cui__sw_mix(h2, cui__sw_word(u, i + 2));
+        h3 = cui__sw_mix(h3, cui__sw_word(u, i + 3));
     }
     uint64_t h = cui__sw_mix(cui__sw_mix(h0, h1), cui__sw_mix(h2, h3));
-    for (; i < nwords; i++) h = cui__sw_mix(h, u[i]);
+    for (; i < nwords; i++) h = cui__sw_mix(h, cui__sw_word(u, i));
     return h;
 }
 
