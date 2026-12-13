@@ -91,8 +91,6 @@ typedef struct cui__sw_pool {
     int asked;     /* threads wanted when it was made */
 } cui__sw_pool;
 
-#define CUI__SW_MAX_DAMAGE_RECTS 16
-
 struct cui_sw_renderer {
     cui__sw_tex *tex;
     int tex_count, tex_cap;
@@ -104,8 +102,6 @@ struct cui_sw_renderer {
     uint64_t *tiles, *prev; int tiles_cap;
     uint8_t *force;                        /* tiles that sample a part of a texture that changed */
     int damage[4];                         /* x0, y0, x1, y1 of the last frame's repaint */
-    int damage_rects[CUI__SW_MAX_DAMAGE_RECTS][4];
-    int damage_rect_count;
     /* texture parts written since the last frame: triangles sampling them are drawn again
      * (new glyphs go to unused parts, so text already on screen stays put) */
     struct { cui_texture t; int x0, y0, x1, y1; } changed[32];
@@ -120,30 +116,6 @@ static void cui__sw_add_damage(cui_sw_renderer *r, int x0, int y0, int x1, int y
     r->damage[1] = CUI_MIN(r->damage[1], y0);
     r->damage[2] = CUI_MAX(r->damage[2], x1);
     r->damage[3] = CUI_MAX(r->damage[3], y1);
-    for (int i = 0; i < r->damage_rect_count; i++) {
-        int *d = r->damage_rects[i];
-        if (x0 <= d[2] && x1 >= d[0] && y0 <= d[3] && y1 >= d[1]) {
-            if (d[0] < x0) x0 = d[0];
-            if (d[1] < y0) y0 = d[1];
-            if (d[2] > x1) x1 = d[2];
-            if (d[3] > y1) y1 = d[3];
-            r->damage_rect_count--;
-            if (i < r->damage_rect_count) {
-                memcpy(r->damage_rects[i], r->damage_rects[r->damage_rect_count], sizeof r->damage_rects[0]);
-            }
-            i = -1;
-        }
-    }
-    if (r->damage_rect_count < CUI__SW_MAX_DAMAGE_RECTS) {
-        int *d = r->damage_rects[r->damage_rect_count++];
-        d[0] = x0; d[1] = y0; d[2] = x1; d[3] = y1;
-    } else {
-        r->damage_rects[0][0] = r->damage[0];
-        r->damage_rects[0][1] = r->damage[1];
-        r->damage_rects[0][2] = r->damage[2];
-        r->damage_rects[0][3] = r->damage[3];
-        r->damage_rect_count = 1;
-    }
 }
 
 static void cui__sw_pool_destroy(cui_sw_renderer *r);
@@ -277,24 +249,6 @@ bool cui_sw_last_damage(const cui_sw_renderer *r, int *x, int *y, int *w, int *h
     if (w) *w = r->damage[2] - r->damage[0];
     if (h) *h = r->damage[3] - r->damage[1];
     return r->damage[2] > r->damage[0] && r->damage[3] > r->damage[1];
-}
-int cui_sw_last_damage_rects(const cui_sw_renderer *r, int out_rects[][4], int max_rects) {
-    if (!r || max_rects <= 0 || !out_rects) return 0;
-    if (r->damage[2] <= r->damage[0] || r->damage[3] <= r->damage[1]) return 0;
-    if (r->damage_rect_count > 0 && r->damage_rect_count <= max_rects) {
-        for (int i = 0; i < r->damage_rect_count; i++) {
-            out_rects[i][0] = r->damage_rects[i][0];
-            out_rects[i][1] = r->damage_rects[i][1];
-            out_rects[i][2] = r->damage_rects[i][2] - r->damage_rects[i][0];
-            out_rects[i][3] = r->damage_rects[i][3] - r->damage_rects[i][1];
-        }
-        return r->damage_rect_count;
-    }
-    out_rects[0][0] = r->damage[0];
-    out_rects[0][1] = r->damage[1];
-    out_rects[0][2] = r->damage[2] - r->damage[0];
-    out_rects[0][3] = r->damage[3] - r->damage[1];
-    return 1;
 }
 
 cui_renderer_iface cui_sw_iface(cui_sw_renderer *r) {
@@ -1200,7 +1154,6 @@ void cui_sw_render(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, in
         r->nchanged = 0; r->changed_overflow = false;
         cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, 0, 0, width, height);
         r->damage[0] = width; r->damage[1] = height; r->damage[2] = 0; r->damage[3] = 0;
-        r->damage_rect_count = 0;
         cui__sw_add_damage(r, 0, 0, width, height);
         return;
     }
@@ -1222,7 +1175,6 @@ void cui_sw_render(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, in
     r->last_px = pixels; r->last_w = width; r->last_h = height; r->last_stride = stride; r->last_fmt = fmt;
     r->nchanged = 0; r->changed_overflow = false;
     r->damage[0] = width; r->damage[1] = height; r->damage[2] = 0; r->damage[3] = 0;
-    r->damage_rect_count = 0;
     if (full) {
         cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, 0, 0, width, height);
         cui__sw_add_damage(r, 0, 0, width, height);
