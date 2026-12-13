@@ -4780,7 +4780,7 @@ typedef struct cui_trace_opts {
     const cui_color *colors;         /* span colors, as in cui_flame_opts; `NULL`: the six series colors */
     int color_count;                 /* number of `colors`; 0 or less: the six series colors */
     double clock_epoch;              /* nonzero: span time 0 is this Unix time (seconds) and the ruler reads the local clock -
-                                        "14:00", "Sat 15 Nov" - on whole clock steps, where it counts durations otherwise */
+                                        "14:00", "Sat, Nov 15" - on whole clock steps, where it counts durations otherwise */
 } cui_trace_opts;
 typedef struct cui_trace_result {
     bool selection_changed;    /* `*selected` changed this frame (click or keys) */

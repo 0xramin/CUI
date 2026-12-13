@@ -176,9 +176,8 @@ const char *cui__fl_tick(cui_ctx *ui, double t, double step) {
     return cui__frame_printf(ui, "%s", buf);
 }
 
-/* The time ruler: ticks a nice step apart with their labels, inside `rr` (its bottom edge is the
- * baseline), and grid lines `grid_h` tall below it. Time t sits at px0 + (t - t0) * pw / (t1 - t0);
- * labels count from `origin`. Returns the step. */
+/* Local calendar time of Unix second `secs`; false where some platform's time_t or struct tm
+ * cannot hold it (a 32-bit time_t, or past the year 3000). */
 static bool cui__fl_localtime(double secs, struct tm *out) {
     memset(out, 0, sizeof *out);
     double lo = sizeof(time_t) < 8 ? -2147483648.0 : -62135596800.0;
@@ -192,31 +191,26 @@ static bool cui__fl_localtime(double secs, struct tm *out) {
 #endif
 }
 
-/* A clock tick: time `t` (Unix seconds) in local time, as precise as the step needs - "14:05:30",
- * "14:05", a day's start as "Sat 15 Nov", whole days as "Sat 15 Nov", long steps as "15 Nov 26".
+/* A clock tick: time `t` (Unix seconds) in local time, as precise as the step needs: "14:05:30.250"
+ * (microseconds below a millisecond step), "14:05:30", "14:05", a day's start and whole days as
+ * "Sat, Nov 15", steps of 20 days or more as "Nov 15, 2025". Dates are written as the time
+ * histogram and the schedule picker write them, with names from cui_set_strings.
  * Returns "" when `t` cannot be broken down into a local calendar time. */
 const char *cui__fl_clock_tick(cui_ctx *ui, double t, double step) {
-    double base = floor(t + 1e-6);
+    /* round to the step's precision first, so 1.9996 s on a millisecond step reads 00:00:02.000 */
+    long long unit = step >= 1 ? 1 : step >= 1e-3 ? 1000 : 1000000;
+    double whole = floor(t), frac = isfinite(t) ? round((t - whole) * (double)unit) : 0;
+    if (frac >= (double)unit) { whole += 1; frac = 0; }
     struct tm tm;
-    if (!cui__fl_localtime(base, &tm)) return "";
-    if (step < 1) {
-        int ms = (int)llround((t - base) * 1000);
-        if (ms < 0) ms = 0;
-        if (ms >= 1000) ms = 999;
-        return cui__frame_printf(ui, "%02d:%02d:%02d.%03d", tm.tm_hour, tm.tm_min, tm.tm_sec, ms);
-    }
-    const char *wd = cui__weekday_short(ui, (tm.tm_wday + 6) % 7);
-    const char *mo = cui__month_short(ui, tm.tm_mon);
+    if (!cui__fl_localtime(whole, &tm)) return "";
+    if (step < 1)
+        return cui__frame_printf(ui, "%02d:%02d:%02d.%0*lld", tm.tm_hour, tm.tm_min, tm.tm_sec, unit == 1000 ? 3 : 6, (long long)frac);
     if (step < 60) return cui__frame_printf(ui, "%02d:%02d:%02d", tm.tm_hour, tm.tm_min, tm.tm_sec);
-    bool midnight = tm.tm_hour == 0 && tm.tm_min == 0 && tm.tm_sec == 0;
-    if (step < 86400) {
-        if (midnight) return cui__frame_printf(ui, "%s %02d %s", wd, tm.tm_mday, mo);
-        return cui__frame_printf(ui, "%02d:%02d", tm.tm_hour, tm.tm_min);
-    }
-    if (step < 20 * 86400) return cui__frame_printf(ui, "%s %02d %s", wd, tm.tm_mday, mo);
-    int yr = (tm.tm_year + 1900) % 100;
-    if (yr < 0) yr += 100;
-    return cui__frame_printf(ui, "%02d %s %02d", tm.tm_mday, mo, yr);
+    const char *mo = cui__month_short(ui, tm.tm_mon);
+    if (step >= 20 * 86400) return cui__frame_printf(ui, "%s %d, %d", mo, tm.tm_mday, tm.tm_year + 1900);
+    if (step >= 86400 || (tm.tm_hour == 0 && tm.tm_min == 0 && tm.tm_sec == 0))
+        return cui__frame_printf(ui, "%s, %s %d", cui__weekday_short(ui, (tm.tm_wday + 6) % 7), mo, tm.tm_mday);
+    return cui__frame_printf(ui, "%02d:%02d", tm.tm_hour, tm.tm_min);
 }
 
 /* the label of tick q: a duration from origin, or with an epoch the clock time it falls on */
@@ -228,20 +222,24 @@ static const char *cui__fl_label(cui_ctx *ui, double q, double step, double orig
     return cui__fl_tick(ui, q * step, step);
 }
 
-/* With an epoch, ticks fall on the local clock: the origin is the local midnight before t0, so a
- * 6 h step reads 00:00, 06:00, 12:00 (a daylight-saving change shifts a view across it by an hour). */
-double cui__fl_clock_origin(double t0, double epoch) {
+/* With an epoch, ticks fall on the local clock: they count from the local midnight before
+ * `origin` (the first span), so a 6 h step reads 00:00, 06:00, 12:00 and a 2 d step keeps its
+ * days while the view pans; a daylight-saving change in view shifts the ticks after it by an
+ * hour. False when that midnight cannot be worked out: the ruler then counts durations. */
+bool cui__fl_clock_origin(double origin, double epoch, double *out) {
     struct tm tm;
-    if (!cui__fl_localtime(floor(epoch + t0), &tm)) return floor(t0 / 86400.0) * 86400.0;
+    if (!cui__fl_localtime(floor(epoch + origin), &tm)) return false;
     tm.tm_hour = tm.tm_min = tm.tm_sec = 0;
     tm.tm_isdst = -1;
     time_t mid = mktime(&tm);
-    if (mid == (time_t)-1) return floor(t0 / 86400.0) * 86400.0;
-    return (double)mid - epoch;
+    if (mid == (time_t)-1) return false;
+    *out = (double)mid - epoch;
+    return true;
 }
 
-static double cui__fl_ruler_step_ex(cui_ctx *ui, float pw, double t0, double t1, double origin, double epoch);
-double cui__fl_ruler_step(cui_ctx *ui, float pw, double t0, double t1, double origin) { return cui__fl_ruler_step_ex(ui, pw, t0, t1, origin, NAN); }
+/* The time ruler: ticks a nice step apart with their labels, inside `rr` (its bottom edge is the
+ * baseline), and grid lines `grid_h` tall below it. Time t sits at px0 + (t - t0) * pw / (t1 - t0);
+ * labels count from `origin`, or with an epoch (not NAN) read the clock. Returns the step. */
 static double cui__fl_ruler_step_ex(cui_ctx *ui, float pw, double t0, double t1, double origin, double epoch) {
     double range = t1 - t0;
     float k = (float)(pw / range);
@@ -264,6 +262,9 @@ static double cui__fl_ruler_step_ex(cui_ctx *ui, float pw, double t0, double t1,
     }
     return step;
 }
+double cui__fl_ruler_step(cui_ctx *ui, float pw, double t0, double t1, double origin) {
+    return cui__fl_ruler_step_ex(ui, pw, t0, t1, origin, NAN);
+}
 
 /* Where tick q of a ruler `step` apart sits: from the tick's offset from the origin, so a view
  * of 1e-7 s two billion seconds after it keeps its ticks apart (origin + q * step would round
@@ -275,7 +276,7 @@ float cui__fl_tick_x(float px0, double k, double t0, double origin, double q, do
 static double cui__fl_ruler(cui_ctx *ui, cui_rect rr, float px0, float pw, double t0, double t1, double origin, double epoch, float grid_h) {
     float k = (float)(pw / (t1 - t0));
     float fs = cui__fs(ui, ui->theme.text_xs);
-    if (!isnan(epoch)) origin = cui__fl_clock_origin(t0, epoch);
+    if (!isnan(epoch) && !cui__fl_clock_origin(origin, epoch, &origin)) epoch = NAN;
     double step = cui__fl_ruler_step_ex(ui, pw, t0, t1, origin, epoch);
     double first = ceil((t0 - origin) / step - 1e-9);
     double last = floor((t1 - origin) / step + 1e-9);

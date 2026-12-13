@@ -1112,7 +1112,7 @@ const char *cui__fl_tick(cui_ctx *ui, double t, double step);
 double cui__fl_ruler_step(cui_ctx *ui, float pw, double t0, double t1, double origin);
 float cui__fl_tick_x(float px0, double k, double t0, double origin, double q, double step);
 const char *cui__fl_clock_tick(cui_ctx *ui, double t, double step);
-double cui__fl_clock_origin(double t0, double epoch);
+bool cui__fl_clock_origin(double origin, double epoch, double *out);
 float cui__text_width(cui_ctx *ui, cui_font font, float size, const char *text, int len, bool tabular);
 static void test_time_ruler(void) {
     printf("time ruler: steps and units past a minute (hours-long and days-long traces)\n");
@@ -1219,11 +1219,16 @@ static void test_time_ruler(void) {
         double sat = 1763164800;   /* Sat 15 Nov 2025 00:00 UTC */
         cui_begin_frame(ui, 1.0f / 60.0f);
         CHECK_STR(cui__fl_clock_tick(ui, sat + 14 * 3600, 3600), "14:00");
-        CHECK_STR(cui__fl_clock_tick(ui, sat, 3600), "Sat 15 Nov");          /* a day's start names the day */
+        CHECK_STR(cui__fl_clock_tick(ui, sat, 3600), "Sat, Nov 15");         /* a day's start names the day */
         CHECK_STR(cui__fl_clock_tick(ui, sat + 14 * 3600 + 5 * 60 + 30, 30), "14:05:30");
-        CHECK_STR(cui__fl_clock_tick(ui, sat + 86400, 86400), "Sun 16 Nov");
-        CHECK_STR(cui__fl_clock_tick(ui, sat, 30 * 86400), "15 Nov 25");
-        CHECK_STR(cui__fl_clock_tick(ui, sat + 1.25, 0.25), "00:00:01.250");
+        CHECK_STR(cui__fl_clock_tick(ui, sat + 86400, 86400), "Sun, Nov 16");
+        CHECK_STR(cui__fl_clock_tick(ui, sat - 10 * 86400, 86400), "Wed, Nov 5");   /* no zero before the day */
+        CHECK_STR(cui__fl_clock_tick(ui, sat, 30 * 86400), "Nov 15, 2025");
+        CHECK_STR(cui__fl_clock_tick(ui, sat + 1.25, 0.05), "00:00:01.250");
+        CHECK_STR(cui__fl_clock_tick(ui, sat + 1.9996, 0.001), "00:00:02.000");      /* rounds into the next second */
+        CHECK_STR(cui__fl_clock_tick(ui, sat + 1.000003, 1e-6), "00:00:01.000003"); /* microseconds below a millisecond */
+        CHECK_STR(cui__fl_clock_tick(ui, sat - 1e-7, 3600), "Sat, Nov 15");          /* a hair before midnight is midnight */
+        CHECK_STR(cui__fl_clock_tick(ui, -86400 * 365.0, 86400), "Wed, Jan 1");      /* before 1970: 1969 */
         /* Out-of-range and non-finite timestamps return "" cleanly without UB. */
         CHECK_STR(cui__fl_clock_tick(ui, 1e20, 3600), "");
         CHECK_STR(cui__fl_clock_tick(ui, -1e20, 3600), "");
@@ -1231,12 +1236,16 @@ static void test_time_ruler(void) {
         /* Custom cui_set_strings names flow into weekday/month clock labels. */
         cui_strings custom = { .month_short = { [10] = "Nov." }, .weekday_short = { [5] = "Sa" } };
         cui_set_strings(ui, &custom);
-        CHECK_STR(cui__fl_clock_tick(ui, sat, 3600), "Sa 15 Nov.");
+        CHECK_STR(cui__fl_clock_tick(ui, sat, 3600), "Sa, Nov. 15");
         cui_set_strings(ui, NULL);
         cui_end_frame(ui);
-        CHECK(cui__fl_clock_origin(14 * 3600 + 7, sat) == 0);           /* midnight before t0, in view time */
-        CHECK(cui__fl_clock_origin(30 * 3600, sat) == 86400);
-        CHECK(isfinite(cui__fl_clock_origin(0, 1e20)));
+        double mid = -1;
+        CHECK(cui__fl_clock_origin(14 * 3600 + 7, sat, &mid) && mid == 0);   /* midnight before the origin, in view time */
+        CHECK(cui__fl_clock_origin(30 * 3600, sat, &mid) && mid == 86400);
+        CHECK(cui__fl_clock_origin(-3600, sat + 0.5, &mid) && mid == -86400.5);
+        mid = 7;
+        CHECK(!cui__fl_clock_origin(0, 1e20, &mid) && mid == 7);              /* out of range: durations instead */
+        CHECK(!cui__fl_clock_origin(0, (double)NAN, &mid) && mid == 7);
         static cui_trace_track ct[1] = { { "Lane" } };
         static cui_trace_span cs[1] = { { "Work", 3600, 7200, 0, 0 } };
         cui_trace_view cv = { 0, 86400, 0 };
