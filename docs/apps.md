@@ -112,7 +112,7 @@ while (cui_app_frame(app)) {
 }
 ```
 
-A request to close is the window's close button, Alt+F4 on Windows and Linux, the close button of [`cui_title_bar`](components-more.md#title-bar), and on macOS also Quit from the menu, Cmd-Q, the Dock and AppleScript. On the SDL backends, Ctrl-C in the terminal that started the app is one too, because SDL reports it as a quit. A `cui_app_run` callback turns it on with `cui_app_set_intercept_close(NULL, true)`. Turning it off drops a pending request. Phones have no close request.
+A request to close is the window's close button, Alt+F4 on Windows and Linux, the close button of [`cui_title_bar`](components-more.md#title-bar), and on macOS also Quit from the menu, Cmd-Q, the Dock and AppleScript. On the SDL backends, Ctrl-C in the terminal that started the app and a SIGTERM (`kill`) are one too, because SDL reports them as a quit. A `cui_app_run` callback turns it on with `cui_app_set_intercept_close(NULL, true)`. Turning it off drops a pending request. Phones have no close request.
 
 ### Your own title bar
 
