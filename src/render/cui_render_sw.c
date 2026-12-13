@@ -330,11 +330,6 @@ static inline float cui__sat(float x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
 #define CUI__HOT_INLINE inline
 #endif
 
-static CUI__HOT_INLINE uint8_t cui__div255(unsigned x) {
-    unsigned t = x + 128u;
-    return (uint8_t)((t + (t >> 8)) >> 8);
-}
-
 /* The 8x8 Bayer threshold of the cell at (u, v), from the bits of x ^ y and y: the same
  * arithmetic as the shader, so both renderers light the same cells. */
 static inline float cui__sw_bayer(float u, float v) {
@@ -442,62 +437,26 @@ static CUI__HOT_INLINE void cui__fill32_fast(uint8_t *p, int n, uint32_t col32) 
     }
 }
 
-static void cui__blend_run(uint8_t *p, int n, cui__px o, bool bgra) {
-    if (o.a <= 0.0005f || n <= 0) return;
+/* One color over a run of pixels. A long run looks each channel up in a table built from the
+ * same arithmetic as cui__blend (with one color, a channel's result depends only on the byte
+ * underneath), so the output is identical. The table is built once per quad. */
+typedef struct { cui__px o; bool ok; uint8_t t[4][256]; } cui__blend_lut;
+static void cui__blend_run(uint8_t *p, int n, cui__px o, bool bgra, cui__blend_lut *lut) {
+    if (o.a <= 0.0005f) return;
+    if (n < 96 || o.a >= 0.9995f) { for (int k = 0; k < n; k++) cui__blend(p + (size_t)k * 4, o, bgra); return; }
     int ri = bgra ? 2 : 0, bi = bgra ? 0 : 2;
-    unsigned sr = (unsigned)(cui__sat(o.r) * 255.0f + 0.5f);
-    unsigned sg = (unsigned)(cui__sat(o.g) * 255.0f + 0.5f);
-    unsigned sb = (unsigned)(cui__sat(o.b) * 255.0f + 0.5f);
-    unsigned sa = (unsigned)(cui__sat(o.a) * 255.0f + 0.5f);
-    if (o.a >= 0.9995f || sa == 255u) {
-        uint8_t opaque[4];
-        opaque[ri] = (uint8_t)(sr > 255u ? 255u : sr);
-        opaque[1]  = (uint8_t)(sg > 255u ? 255u : sg);
-        opaque[bi] = (uint8_t)(sb > 255u ? 255u : sb);
-        opaque[3]  = 255u;
-        uint32_t col32;
-        memcpy(&col32, opaque, 4);
-        cui__fill32_fast(p, n, col32);
-        return;
-    }
-    if (!sa) return;
-    unsigned ia = 255u - sa;
-    int k = 0;
-#if CUI__SW_SSE2
-    if (n >= 4) {
-        uint8_t s4[4];
-        s4[ri] = (uint8_t)(sr > 255u ? 255u : sr);
-        s4[1]  = (uint8_t)(sg > 255u ? 255u : sg);
-        s4[bi] = (uint8_t)(sb > 255u ? 255u : sb);
-        s4[3]  = (uint8_t)sa;
-        uint32_t s32;
-        memcpy(&s32, s4, 4);
-        __m128i zero = _mm_setzero_si128();
-        __m128i src16 = _mm_unpacklo_epi8(_mm_set1_epi32((int)s32), zero);
-        __m128i ia16 = _mm_set1_epi16((short)ia);
-        __m128i c128 = _mm_set1_epi16(128);
-        for (; k + 4 <= n; k += 4, p += 16) {
-            __m128i dst = _mm_loadu_si128((const __m128i *)(const void *)p);
-            __m128i d_lo = _mm_unpacklo_epi8(dst, zero);
-            __m128i d_hi = _mm_unpackhi_epi8(dst, zero);
-            __m128i p_lo = _mm_add_epi16(_mm_mullo_epi16(d_lo, ia16), c128);
-            __m128i p_hi = _mm_add_epi16(_mm_mullo_epi16(d_hi, ia16), c128);
-            p_lo = _mm_srli_epi16(_mm_add_epi16(p_lo, _mm_srli_epi16(p_lo, 8)), 8);
-            p_hi = _mm_srli_epi16(_mm_add_epi16(p_hi, _mm_srli_epi16(p_hi, 8)), 8);
-            __m128i res = _mm_packus_epi16(_mm_add_epi16(src16, p_lo), _mm_add_epi16(src16, p_hi));
-            _mm_storeu_si128((__m128i *)(void *)p, res);
+    if (!lut->ok || memcmp(&lut->o, &o, sizeof o) != 0) {
+        float ia = 1.0f - o.a;
+        for (int v = 0; v < 256; v++) {
+            lut->t[ri][v] = cui__blend_ch(o.r, (uint8_t)v, ia);
+            lut->t[1][v] = cui__blend_ch(o.g, (uint8_t)v, ia);
+            lut->t[bi][v] = cui__blend_ch(o.b, (uint8_t)v, ia);
+            lut->t[3][v] = cui__blend_ch(o.a, (uint8_t)v, ia);
         }
+        lut->o = o; lut->ok = true;
     }
-#endif
-    for (; k < n; k++, p += 4) {
-        unsigned r = sr + cui__div255((unsigned)p[ri] * ia);
-        unsigned g = sg + cui__div255((unsigned)p[1] * ia);
-        unsigned b = sb + cui__div255((unsigned)p[bi] * ia);
-        unsigned a = sa + cui__div255((unsigned)p[3] * ia);
-        p[ri] = (uint8_t)(r > 255u ? 255u : r);
-        p[1]  = (uint8_t)(g > 255u ? 255u : g);
-        p[bi] = (uint8_t)(b > 255u ? 255u : b);
-        p[3]  = (uint8_t)(a > 255u ? 255u : a);
+    for (int k = 0; k < n; k++, p += 4) {
+        p[0] = lut->t[0][p[0]]; p[1] = lut->t[1][p[1]]; p[2] = lut->t[2][p[2]]; p[3] = lut->t[3][p[3]];
     }
 }
 
@@ -522,124 +481,11 @@ static void cui__raster_tri(const cui__sw_job *job, const cui_vertex *a, const c
     }
     int mode = (int)(a->mode + 0.5f);
     bool bgra = job->fmt == CUI_SW_BGRA;
-    const cui_vertex *tv[3] = { a, b, c };
-    if (mode == CUI_SHADE_SOLID) {
-        int ri = bgra ? 2 : 0, bi = bgra ? 0 : 2;
-        bool flat_color = memcmp(&a->color, &b->color, 4) == 0 && memcmp(&a->color, &c->color, 4) == 0;
-        bool same_rgb = (a->color.r == b->color.r && a->color.r == c->color.r &&
-                         a->color.g == b->color.g && a->color.g == c->color.g &&
-                         a->color.b == b->color.b && a->color.b == c->color.b);
-        uint8_t op4[4];
-        op4[ri] = a->color.r; op4[1] = a->color.g; op4[bi] = a->color.b; op4[3] = 255u;
-        uint32_t opaque32 = 0;
-        memcpy(&opaque32, op4, 4);
-        cui__px flat_o = { 0, 0, 0, 0 };
-        if (flat_color) {
-            if (a->color.a == 0) return;
-            float ca = a->color.a / 255.0f;
-            flat_o = (cui__px){ (a->color.r / 255.0f) * ca, (a->color.g / 255.0f) * ca, (a->color.b / 255.0f) * ca, ca };
-        }
-        float dw0_x = (b->y - c->y) * inv;
-        float dw1_x = (c->y - a->y) * inv;
-        float dw2_x = (a->y - b->y) * inv;
-        float dr_x = (float)a->color.r * dw0_x + (float)b->color.r * dw1_x + (float)c->color.r * dw2_x;
-        float dg_x = (float)a->color.g * dw0_x + (float)b->color.g * dw1_x + (float)c->color.g * dw2_x;
-        float db_x = (float)a->color.b * dw0_x + (float)b->color.b * dw1_x + (float)c->color.b * dw2_x;
-        float da_x = (float)a->color.a * dw0_x + (float)b->color.a * dw1_x + (float)c->color.a * dw2_x;
-        for (int y = y0; y < y1; y++) {
-            float py = (float)y + 0.5f;
-            uint8_t *row = job->pixels + (size_t)y * (size_t)job->stride;
-            float sx0 = 1e30f, sx1 = -1e30f;
-            for (int e = 0; e < 3; e++) {
-                const cui_vertex *p0 = tv[e], *p1 = tv[(e + 1) % 3];
-                float ya = p0->y, yb = p1->y;
-                if ((py < ya && py < yb) || (py > ya && py > yb)) continue;
-                float xi = (yb == ya) ? p0->x : p0->x + (p1->x - p0->x) * (py - ya) / (yb - ya);
-                if (yb == ya) { sx0 = CUI_MIN(sx0, CUI_MIN(p0->x, p1->x)); sx1 = CUI_MAX(sx1, CUI_MAX(p0->x, p1->x)); continue; }
-                sx0 = CUI_MIN(sx0, xi); sx1 = CUI_MAX(sx1, xi);
-            }
-            if (sx1 < sx0) continue;
-            int rx0 = CUI_MAX(x0, (int)floorf(sx0) - 1), rx1 = CUI_MIN(x1, (int)ceilf(sx1) + 1);
-            int lx = rx0;
-            float w0_l = 0, w1_l = 0, w2_l = 0;
-            for (; lx < rx1; lx++) {
-                float px = (float)lx + 0.5f;
-                float e0 = (b->x - px) * (c->y - py) - (b->y - py) * (c->x - px);
-                float e1 = (c->x - px) * (a->y - py) - (c->y - py) * (a->x - px);
-                float e2 = (a->x - px) * (b->y - py) - (a->y - py) * (b->x - px);
-                float w0 = e0 * inv, w1 = e1 * inv, w2 = e2 * inv;
-                if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-                if ((w0 == 0 && !tl[0]) || (w1 == 0 && !tl[1]) || (w2 == 0 && !tl[2])) continue;
-                w0_l = w0; w1_l = w1; w2_l = w2;
-                break;
-            }
-            if (lx >= rx1) continue;
-            int rx = rx1 - 1;
-            for (; rx > lx; rx--) {
-                float px = (float)rx + 0.5f;
-                float e0 = (b->x - px) * (c->y - py) - (b->y - py) * (c->x - px);
-                float e1 = (c->x - px) * (a->y - py) - (c->y - py) * (a->x - px);
-                float e2 = (a->x - px) * (b->y - py) - (a->y - py) * (b->x - px);
-                float w0 = e0 * inv, w1 = e1 * inv, w2 = e2 * inv;
-                if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-                if ((w0 == 0 && !tl[0]) || (w1 == 0 && !tl[1]) || (w2 == 0 && !tl[2])) continue;
-                break;
-            }
-            int span = rx - lx + 1;
-            uint8_t *p = row + (size_t)lx * 4;
-            if (flat_color) {
-                if (a->color.a == 255) cui__fill32_fast(p, span, opaque32);
-                else cui__blend_run(p, span, flat_o, bgra);
-            } else if (same_rgb) {
-                unsigned sr8 = a->color.r, sg8 = a->color.g, sb8 = a->color.b;
-                float fa = (float)a->color.a * w0_l + (float)b->color.a * w1_l + (float)c->color.a * w2_l;
-                for (int x = lx; x <= rx; x++, p += 4, fa += da_x) {
-                    int ai = (int)(fa + 0.5f);
-                    if (ai <= 0) continue;
-                    unsigned sa = (ai >= 255) ? 255u : (unsigned)ai;
-                    if (sa == 255u) {
-                        memcpy(p, &opaque32, 4);
-                    } else {
-                        unsigned inv_a = 255u - sa;
-                        p[ri] = cui__div255(sr8 * sa + (unsigned)p[ri] * inv_a);
-                        p[1]  = cui__div255(sg8 * sa + (unsigned)p[1]  * inv_a);
-                        p[bi] = cui__div255(sb8 * sa + (unsigned)p[bi] * inv_a);
-                        unsigned ao = sa + cui__div255((unsigned)p[3] * inv_a);
-                        p[3] = (uint8_t)(ao > 255u ? 255u : ao);
-                    }
-                }
-            } else {
-                float fr = (float)a->color.r * w0_l + (float)b->color.r * w1_l + (float)c->color.r * w2_l;
-                float fg = (float)a->color.g * w0_l + (float)b->color.g * w1_l + (float)c->color.g * w2_l;
-                float fb = (float)a->color.b * w0_l + (float)b->color.b * w1_l + (float)c->color.b * w2_l;
-                float fa = (float)a->color.a * w0_l + (float)b->color.a * w1_l + (float)c->color.a * w2_l;
-                for (int x = lx; x <= rx; x++, p += 4, fr += dr_x, fg += dg_x, fb += db_x, fa += da_x) {
-                    int ai = (int)(fa + 0.5f);
-                    if (ai <= 0) continue;
-                    unsigned sa = (ai >= 255) ? 255u : (unsigned)ai;
-                    int ri_v = (int)(fr + 0.5f), gi_v = (int)(fg + 0.5f), bi_v = (int)(fb + 0.5f);
-                    unsigned sr8 = ri_v < 0 ? 0u : (ri_v > 255 ? 255u : (unsigned)ri_v);
-                    unsigned sg8 = gi_v < 0 ? 0u : (gi_v > 255 ? 255u : (unsigned)gi_v);
-                    unsigned sb8 = bi_v < 0 ? 0u : (bi_v > 255 ? 255u : (unsigned)bi_v);
-                    if (sa == 255u) {
-                        p[ri] = (uint8_t)sr8; p[1] = (uint8_t)sg8; p[bi] = (uint8_t)sb8; p[3] = 255u;
-                    } else {
-                        unsigned inv_a = 255u - sa;
-                        p[ri] = cui__div255(sr8 * sa + (unsigned)p[ri] * inv_a);
-                        p[1]  = cui__div255(sg8 * sa + (unsigned)p[1]  * inv_a);
-                        p[bi] = cui__div255(sb8 * sa + (unsigned)p[bi] * inv_a);
-                        unsigned ao = sa + cui__div255((unsigned)p[3] * inv_a);
-                        p[3] = (uint8_t)(ao > 255u ? 255u : ao);
-                    }
-                }
-            }
-        }
-        return;
-    }
     /* flat attributes come from the first vertex */
     float hw = a->hw, hh = a->hh, rtl = a->r_tl, rtr = a->r_tr, rbr = a->r_br, rbl = a->r_bl, bw = a->border;
     float bcr = a->border_color.r / 255.0f, bcg = a->border_color.g / 255.0f, bcb = a->border_color.b / 255.0f, bca = a->border_color.a / 255.0f;
     bool flat_color = memcmp(&a->color, &b->color, 4) == 0 && memcmp(&a->color, &c->color, 4) == 0;
+    const cui_vertex *tv[3] = { a, b, c };
     for (int y = y0; y < y1; y++) {
         float py = (float)y + 0.5f;
         uint8_t *row = job->pixels + (size_t)y * (size_t)job->stride;
@@ -673,7 +519,9 @@ static void cui__raster_tri(const cui__sw_job *job, const cui_vertex *a, const c
                 ca = (a->color.a * w0 + b->color.a * w1 + c->color.a * w2) / 255.0f;
             }
             cui__px o;
-            if (mode == CUI_SHADE_TEXT) {
+            if (mode == CUI_SHADE_SOLID) {
+                o.r = cr * ca; o.g = cg * ca; o.b = cb * ca; o.a = ca;
+            } else if (mode == CUI_SHADE_TEXT) {
                 float u = a->u * w0 + b->u * w1 + c->u * w2, v = a->v * w0 + b->v * w1 + c->v * w2;
                 float cov = tex && tex->fmt == CUI_TEXTURE_R8 ? cui__sample_r8(tex, u, v) : 1.0f;
                 float al = ca * cov;
@@ -740,6 +588,8 @@ static bool cui__raster_quad(const cui__sw_job *job, const cui_vertex *v0, const
     float bcr = v0->border_color.r / 255.0f, bcg = v0->border_color.g / 255.0f, bcb = v0->border_color.b / 255.0f, bca = v0->border_color.a / 255.0f;
     float du = (v1->u - v0->u) / qw, dv = (v3->v - v0->v) / qh;
     bool text_exact = mode == CUI_SHADE_TEXT && tex && fabsf(du * (float)tex->w - 1.0f) < 0.001f && fabsf(dv * (float)tex->h - 1.0f) < 0.001f;
+    cui__blend_lut lut;
+    lut.ok = false;
     float lx_off = v0->lx + 0.5f - qx0;
     for (int y = y0; y < y1; y++) {
         float py = (float)y + 0.5f;
@@ -762,101 +612,20 @@ static bool cui__raster_quad(const cui__sw_job *job, const cui_vertex *v0, const
         if (mode == CUI_SHADE_TEXT) {
             float vv = v0->v + (py - qy0) * dv;
             int tyi = (int)(vv * (float)(tex ? tex->h : 1));
-            if (text_exact) {
-                if (tyi < 0 || tyi >= tex->h) continue;
-                unsigned sri = (unsigned)(cui__sat(cr) * 255.0f + 0.5f);
-                unsigned sgi = (unsigned)(cui__sat(cg) * 255.0f + 0.5f);
-                unsigned sbi = (unsigned)(cui__sat(cb) * 255.0f + 0.5f);
-                unsigned sai = (unsigned)(cui__sat(ca) * 255.0f + 0.5f);
-                if (!sai) continue;
-                const uint8_t *tex_row = tex->data + (size_t)tyi * (size_t)tex->w;
-                float u_step = du * (float)tex->w;
-                float uf = (v0->u + (((float)x0 + 0.5f) - qx0) * du) * (float)tex->w;
-                if (fabsf(u_step - 1.0f) < 0.0005f) {
-                    int txi = (int)uf;
-                    int x = x0;
-                    if (txi < 0) { x += -txi; txi = 0; }
-                    int x_end = x1;
-                    int avail = tex->w - txi;
-                    if (avail < 0) avail = 0;
-                    if (x + avail < x_end) x_end = x + avail;
-                    for (; x + 4 <= x_end; x += 4, txi += 4) {
-                        uint32_t c4;
-                        memcpy(&c4, tex_row + txi, 4);
-                        if (!c4) continue;
-                        for (int k = 0; k < 4; k++) {
-                            unsigned t = tex_row[txi + k];
-                            if (!t) continue;
-                            unsigned al = (sai == 255u) ? t : (unsigned)cui__div255(sai * t);
-                            if (!al) continue;
-                            uint8_t *dst = row + (size_t)(x + k) * 4;
-                            if (al == 255u) {
-                                dst[ri] = (uint8_t)sri; dst[1] = (uint8_t)sgi; dst[bi] = (uint8_t)sbi; dst[3] = 255u;
-                            } else {
-                                unsigned ia = 255u - al;
-                                unsigned pr = (unsigned)cui__div255(sri * al) + cui__div255((unsigned)dst[ri] * ia);
-                                unsigned pg = (unsigned)cui__div255(sgi * al) + cui__div255((unsigned)dst[1] * ia);
-                                unsigned pb = (unsigned)cui__div255(sbi * al) + cui__div255((unsigned)dst[bi] * ia);
-                                unsigned pa = al + cui__div255((unsigned)dst[3] * ia);
-                                dst[ri] = (uint8_t)(pr > 255u ? 255u : pr);
-                                dst[1]  = (uint8_t)(pg > 255u ? 255u : pg);
-                                dst[bi] = (uint8_t)(pb > 255u ? 255u : pb);
-                                dst[3]  = (uint8_t)(pa > 255u ? 255u : pa);
-                            }
-                        }
-                    }
-                    for (; x < x_end; x++, txi++) {
-                        unsigned t = tex_row[txi];
-                        if (!t) continue;
-                        unsigned al = (sai == 255u) ? t : (unsigned)cui__div255(sai * t);
-                        if (!al) continue;
-                        uint8_t *dst = row + (size_t)x * 4;
-                        if (al == 255u) {
-                            dst[ri] = (uint8_t)sri; dst[1] = (uint8_t)sgi; dst[bi] = (uint8_t)sbi; dst[3] = 255u;
-                        } else {
-                            unsigned ia = 255u - al;
-                            unsigned pr = (unsigned)cui__div255(sri * al) + cui__div255((unsigned)dst[ri] * ia);
-                            unsigned pg = (unsigned)cui__div255(sgi * al) + cui__div255((unsigned)dst[1] * ia);
-                            unsigned pb = (unsigned)cui__div255(sbi * al) + cui__div255((unsigned)dst[bi] * ia);
-                            unsigned pa = al + cui__div255((unsigned)dst[3] * ia);
-                            dst[ri] = (uint8_t)(pr > 255u ? 255u : pr);
-                            dst[1]  = (uint8_t)(pg > 255u ? 255u : pg);
-                            dst[bi] = (uint8_t)(pb > 255u ? 255u : pb);
-                            dst[3]  = (uint8_t)(pa > 255u ? 255u : pa);
-                        }
-                    }
-                } else {
-                    for (int x = x0; x < x1; x++, uf += u_step) {
-                        int txi = (int)uf;
-                        if (txi < 0 || txi >= tex->w) continue;
-                        unsigned t = tex_row[txi];
-                        if (!t) continue;
-                        unsigned al = (sai == 255u) ? t : (unsigned)cui__div255(sai * t);
-                        if (!al) continue;
-                        uint8_t *dst = row + (size_t)x * 4;
-                        if (al == 255u) {
-                            dst[ri] = (uint8_t)sri; dst[1] = (uint8_t)sgi; dst[bi] = (uint8_t)sbi; dst[3] = 255u;
-                        } else {
-                            unsigned ia = 255u - al;
-                            unsigned pr = (unsigned)cui__div255(sri * al) + cui__div255((unsigned)dst[ri] * ia);
-                            unsigned pg = (unsigned)cui__div255(sgi * al) + cui__div255((unsigned)dst[1] * ia);
-                            unsigned pb = (unsigned)cui__div255(sbi * al) + cui__div255((unsigned)dst[bi] * ia);
-                            unsigned pa = al + cui__div255((unsigned)dst[3] * ia);
-                            dst[ri] = (uint8_t)(pr > 255u ? 255u : pr);
-                            dst[1]  = (uint8_t)(pg > 255u ? 255u : pg);
-                            dst[bi] = (uint8_t)(pb > 255u ? 255u : pb);
-                            dst[3]  = (uint8_t)(pa > 255u ? 255u : pa);
-                        }
-                    }
-                }
-            } else {
-                for (int x = x0; x < x1; x++) {
-                    float px = (float)x + 0.5f;
-                    float cov = (!tex || tex->fmt != CUI_TEXTURE_R8) ? 1.0f : cui__sample_r8(tex, v0->u + (px - qx0) * du, vv);
-                    float al = ca * cov;
-                    cui__px o = { cr * al, cg * al, cb * al, al };
-                    cui__blend(row + (size_t)x * 4, o, bgra);
-                }
+            for (int x = x0; x < x1; x++) {
+                float px = (float)x + 0.5f;
+                float cov;
+                if (!tex || tex->fmt != CUI_TEXTURE_R8) cov = 1.0f;
+                else if (text_exact) {
+                    int txi = (int)((v0->u + (px - qx0) * du) * (float)tex->w);
+                    if (txi < 0 || txi >= tex->w || tyi < 0 || tyi >= tex->h) continue;
+                    uint8_t t = tex->data[(size_t)tyi * (size_t)tex->w + (size_t)txi];
+                    if (!t) continue;
+                    cov = t / 255.0f;
+                } else cov = cui__sample_r8(tex, v0->u + (px - qx0) * du, vv);
+                float al = ca * cov;
+                cui__px o = { cr * al, cg * al, cb * al, al };
+                cui__blend(row + (size_t)x * 4, o, bgra);
             }
             continue;
         }
@@ -889,7 +658,7 @@ static bool cui__raster_quad(const cui__sw_job *job, const cui_vertex *v0, const
                 memcpy(&col32, opaque, 4);
                 if (ca >= 0.999f && mode != CUI_SHADE_SHADOW) {
                     cui__fill32_fast(p, n, col32);
-                } else if (ca > 0.0005f) cui__blend_run(p, n, (cui__px){ cr * ca, cg * ca, cb * ca, ca }, bgra);
+                } else if (ca > 0.0005f) cui__blend_run(p, n, (cui__px){ cr * ca, cg * ca, cb * ca, ca }, bgra, &lut);
             }
         }
         for (int x = x0; x < x1; x++) {
@@ -909,11 +678,7 @@ static bool cui__raster_quad(const cui__sw_job *job, const cui_vertex *v0, const
                     if (ca <= 0.0005f) continue;
                     o.r = cr * ca; o.g = cg * ca; o.b = cb * ca; o.a = ca;
                 } else {
-                    float d = (ay <= hh - inset - rmax)
-                        ? (ax - hw)
-                        : (ax <= hw - inset - rmax)
-                            ? (ay - hh)
-                            : cui__sd_rrect(lx, ly, hw, hh, v0->r_tl, v0->r_tr, v0->r_br, v0->r_bl);
+                    float d = cui__sd_rrect(lx, ly, hw, hh, v0->r_tl, v0->r_tr, v0->r_br, v0->r_bl);
                     float outer = cui__sat(0.5f - d);
                     if (outer <= 0) continue;
                     float inner = bw > 0 ? cui__sat(0.5f - (d + bw)) : outer;
