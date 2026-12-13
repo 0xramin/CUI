@@ -39,7 +39,9 @@ CUI_API cui_renderer_iface cui_sw_iface(cui_sw_renderer *r);
 /* Renders draw data into a pixel buffer of width x height. stride is in bytes. */
 CUI_API void cui_sw_render(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels,
                            int width, int height, int stride, cui_sw_format format);
-/* Number of worker threads (1 = single threaded, default: number of cores up to 8). */
+/* Number of worker threads (1 = single threaded, default: number of cores up to 8).
+ * The extra threads are started by the first frame big enough to share and then
+ * wait between frames, until the thread count changes or cui_sw_destroy. */
 CUI_API void cui_sw_set_threads(cui_sw_renderer *r, int threads);
 /* Incremental rendering: when the same buffer is passed again, with what the last
  * call drew still in it, only the parts that changed are drawn again. A frame
@@ -48,8 +50,11 @@ CUI_API void cui_sw_set_threads(cui_sw_renderer *r, int threads);
  * that part needs copying to the screen; it returns false when nothing changed. */
 CUI_API void cui_sw_set_incremental(cui_sw_renderer *r, bool on);
 CUI_API bool cui_sw_last_damage(const cui_sw_renderer *r, int *x, int *y, int *w, int *h);
-/* Disjoint damage rectangles (x, y, w, h in pixels) painted by the last
- * cui_sw_render call; returns the number written (up to max_rects), or 0. */
+/* The same damage as a list, for a presenter that can copy several parts: writes
+ * x, y, w, h (pixels) of each rectangle the last call drew, merged where they touch
+ * or overlap, and returns how many, 0 when nothing changed. When there are more
+ * than max_rects (or more than 16), it writes one rectangle around them all, as
+ * cui_sw_last_damage gives, so a rectangle can cover pixels that did not change. */
 CUI_API int cui_sw_last_damage_rects(const cui_sw_renderer *r, int out_rects[][4], int max_rects);
 
 /* Writes a PNG file (RGBA pixels). Returns false on failure. */
