@@ -137,8 +137,10 @@ CUI_API int cui_app_run_with_backdrop(const cui_app_desc *desc, cui_window_backd
 /* The loop form's frame function for the time the system holds the loop, as it does while
  * the user drags the window's edge on Windows and macOS (and with the SDL3 backend). CUI
  * begins a frame, calls frame(ui, user) and presents it, so the content follows the new
- * size instead of stretching the last frame. NULL, the default, shows the last frame
- * again; cui_app_run sets its own frame function here. cui_app_frame called from frame
+ * size instead of stretching the last frame. Pass the function the loop builds its
+ * components with: live frames are ordinary frames, and components frame leaves out lose
+ * their state during a long drag. NULL, the default, shows the last frame again;
+ * cui_app_run sets its own frame function here. cui_app_frame called from frame
  * returns whether the app runs and starts no frame; frame must not destroy the app. Call
  * on the window thread. */
 CUI_API void cui_app_set_live_frame(cui_app *app, void (*frame)(cui_ctx *ui, void *user), void *user);
