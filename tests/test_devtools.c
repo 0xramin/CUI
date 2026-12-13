@@ -1228,7 +1228,11 @@ static void test_time_ruler(void) {
         CHECK_STR(cui__fl_clock_tick(ui, sat + 1.9996, 0.001, false), "00:00:02.000");      /* rounds into the next second */
         CHECK_STR(cui__fl_clock_tick(ui, sat + 1.000003, 1e-6, false), "00:00:01.000003"); /* microseconds below a millisecond */
         CHECK_STR(cui__fl_clock_tick(ui, sat - 1e-7, 3600, false), "Sat, Nov 15");          /* a hair before midnight is midnight */
+#if defined(_WIN32)
+        CHECK_STR(cui__fl_clock_tick(ui, -86400 * 365.0, 86400, false), "");                /* Windows has no time before 1970 */
+#else
         CHECK_STR(cui__fl_clock_tick(ui, -86400 * 365.0, 86400, false), "Wed, Jan 1");      /* before 1970: 1969 */
+#endif
         /* Out-of-range and non-finite timestamps return "" cleanly without UB. */
         CHECK_STR(cui__fl_clock_tick(ui, 1e20, 3600, false), "");
         CHECK_STR(cui__fl_clock_tick(ui, -1e20, 3600, false), "");

@@ -178,10 +178,15 @@ const char *cui__fl_tick(cui_ctx *ui, double t, double step) {
 }
 
 /* Calendar time of Unix second `secs`, local or UTC; false where some platform's time_t or
- * struct tm cannot hold it (a 32-bit time_t, or past the year 3000). */
+ * struct tm cannot hold it (a 32-bit time_t, or past the year 3000), and on Windows before
+ * 1970, which gmtime_s and localtime_s refuse. */
 static bool cui__fl_localtime(double secs, bool utc, struct tm *out) {
     memset(out, 0, sizeof *out);
+#if defined(_WIN32)
+    double lo = 0.0;
+#else
     double lo = sizeof(time_t) < 8 ? -2147483648.0 : -62135596800.0;
+#endif
     double hi = sizeof(time_t) < 8 ? 2147483647.0 : 32535215999.0;
     if (!isfinite(secs) || secs < lo || secs > hi) return false;
     time_t s = (time_t)secs;
