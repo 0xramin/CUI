@@ -1442,6 +1442,10 @@ void cui__plat_set_size(cui_app *app, int width, int height) {
 
 void *cui__plat_native(cui_app *app) { return cui__w(app)->hwnd; }
 
+void cui__plat_wake(cui_app *app) {
+    PostMessageW(cui__w(app)->hwnd, WM_NULL, 0, 0);
+}
+
 void cui__plat_wait(cui_app *app, double timeout) {
     cui__win32_sync_frame_theme(app);
     if (timeout != 0) {

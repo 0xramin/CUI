@@ -205,6 +205,8 @@ void cui_app_destroy(cui_app *app) {
 static cui_app *cui__app_or_current(cui_app *app) { return app ? app : cui__current_app; }
 
 cui_ctx *cui_app_ui(cui_app *app) { app = cui__app_or_current(app); return app ? app->ui : NULL; }
+/* A worker cannot safely read cui__current_app, even to resolve NULL. */
+void cui_app_wake(cui_app *app) { if (app && cui__app_wake_claim(app)) cui__plat_wake(app); }
 void cui_app_quit(cui_app *app) { app = cui__app_or_current(app); if (app) app->running = false; }
 
 /** Turns close interception on or off; off drops a pending request. */
@@ -377,7 +379,9 @@ void cui__app_render(cui_app *app) {
     app->last_present = cui__plat_now();
 }
 
+/* A live resize can draw inside the wait, before the loop can read the worker's result. */
 static void cui__app_begin(cui_app *app) {
+    if (!app->in_live_resize) cui__app_wake_reset(app);
     float w, h, s;
     int fw, fh;
     cui__plat_metrics(app, &w, &h, &s, &fw, &fh);

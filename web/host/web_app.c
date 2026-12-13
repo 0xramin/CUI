@@ -47,6 +47,8 @@ cui_app *cui_app_create_with_backdrop(const cui_app_desc *desc, cui_window_backd
     return cui_app_create(desc);
 }
 void cui_app_destroy(cui_app *app) { (void)app; }
+/** The browser drives its own frame loop. */
+void cui_app_wake(cui_app *app) { (void)app; }
 bool cui_app_frame(cui_app *app) { (void)app; return false; }
 cui_ctx *cui_app_ui(cui_app *app) { (void)app; return NULL; }
 /** Ignore live frame registration because the browser owns the resize loop. */

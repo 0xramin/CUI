@@ -129,6 +129,12 @@ CUI_API void cui_app_destroy(cui_app *app);
 CUI_API bool cui_app_frame(cui_app *app);
 CUI_API cui_ctx *cui_app_ui(cui_app *app);
 
+/* The one app function another thread may call: ends the window thread's wait in
+ * cui_app_frame, so a result a worker published is drawn without waiting for input. Wakes
+ * that come before the next frame begins share that frame. The app must outlive the call:
+ * join the worker before cui_app_destroy. NULL is ignored. */
+CUI_API void cui_app_wake(cui_app *app);
+
 /* Creates the app, calls frame() until the window closes, destroys it. */
 CUI_API int cui_app_run(const cui_app_desc *desc, void (*frame)(cui_ctx *ui, void *user), void *user);
 /* As cui_app_run, with the startup options of cui_app_create_with_backdrop. */
