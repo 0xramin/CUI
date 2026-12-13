@@ -87,7 +87,7 @@ static int compare(const void *a, const void *b) {
 
 static void frame(cui_ctx *ui, void *user) {
     static int selected = -1;
-    static const cui_table_column cols[] = {
+    const cui_table_column cols[] = {
         { "Repository", CUI_FILL, CUI_TEXT_LEFT, true, false },  /* title, width, alignment, sortable, descending_first */
         { "Owner", CUI_PX(140), CUI_TEXT_LEFT, true, false },
         { "Stars", CUI_PX(90), CUI_TEXT_RIGHT, true, true },     /* most stars first */
