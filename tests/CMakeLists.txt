@@ -142,7 +142,9 @@ if(CUI_WITH_APP)
             target_include_directories(cui_test_app_events PRIVATE ${X11_INCLUDE_DIR})
         endif()
         if(CUI_XVFB_RUN AND NOT CUI_BACKEND STREQUAL "wayland")
-            add_test(NAME cui_test_app_events COMMAND ${CUI_XVFB_RUN} -a $<TARGET_FILE:cui_test_app_events>)
+            # -noreset: the test closes its first window before it opens the second, and Xvfb
+            # refuses connections while it resets after its last client leaves
+            add_test(NAME cui_test_app_events COMMAND ${CUI_XVFB_RUN} -a -s -noreset $<TARGET_FILE:cui_test_app_events>)
         else()
             add_test(NAME cui_test_app_events COMMAND cui_test_app_events)
         endif()
