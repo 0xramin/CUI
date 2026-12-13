@@ -18,6 +18,14 @@
 #  include <unistd.h>
 #endif
 
+/* The browser build has no threads (web/shim's pthread.h only has a pthread_create that
+ * fails), so there the pool is left out and every rectangle is painted on the caller. */
+#if defined(__wasm__) || defined(__EMSCRIPTEN__)
+#  define CUI__SW_POOL 0
+#else
+#  define CUI__SW_POOL 1
+#endif
+
 #if defined(_M_X64) || defined(_M_AMD64) || defined(__SSE2__)
 #  include <emmintrin.h>
 #  define CUI__SW_SSE2 1
@@ -65,7 +73,7 @@ typedef struct cui__sw_pool {
     volatile LONG next_strip;
     volatile LONG remaining;
     volatile LONG shutdown;
-#else
+#elif CUI__SW_POOL
     pthread_mutex_t lock;
     pthread_cond_t work_cv[32], done_cv;
     int cond_count;
@@ -754,6 +762,7 @@ static void cui__sw_run(cui__sw_job *job) {
     }
 }
 
+#if CUI__SW_POOL
 static void cui__sw_run_strips(cui__sw_pool *pool, const cui__sw_job *base, int strip_h, int total_strips) {
     cui__sw_job job = *base;
     int base_y0 = base->y0, base_y1 = base->y1;
@@ -887,6 +896,45 @@ static cui__sw_pool *cui__sw_pool_ensure(cui_sw_renderer *r, int want_workers) {
     return pool;
 }
 
+/* hands the strips of one rectangle to nworkers workers and paints its share on the caller */
+static void cui__sw_pool_paint(cui__sw_pool *pool, const cui__sw_job *base_job, int nworkers, int strip_h, int total_strips) {
+#if defined(_WIN32)
+    pool->base_job = *base_job;
+    pool->strip_h = strip_h;
+    pool->total_strips = total_strips;
+    pool->next_strip = 0;
+    InterlockedExchange(&pool->remaining, nworkers);
+    for (int i = 1; i <= nworkers; i++) SetEvent(pool->work_ev[i]);
+    cui__sw_run_strips(pool, base_job, strip_h, total_strips);
+    WaitForSingleObject(pool->done_ev, INFINITE);
+#else
+    pthread_mutex_lock(&pool->lock);
+    pool->base_job = *base_job;
+    pool->strip_h = strip_h;
+    pool->total_strips = total_strips;
+    pool->next_strip = 0;
+    for (int i = 1; i <= nworkers; i++) {
+        pool->slot_gen[i]++;
+        pthread_cond_signal(&pool->work_cv[i]);
+    }
+    pool->remaining = nworkers;
+    pthread_mutex_unlock(&pool->lock);
+    cui__sw_run_strips(pool, base_job, strip_h, total_strips);
+    pthread_mutex_lock(&pool->lock);
+    while (pool->remaining > 0) pthread_cond_wait(&pool->done_cv, &pool->lock);
+    pthread_mutex_unlock(&pool->lock);
+#endif
+}
+#else
+static void cui__sw_pool_destroy(cui_sw_renderer *r) { (void)r; }
+static cui__sw_pool *cui__sw_pool_ensure(cui_sw_renderer *r, int want_workers) { (void)r; (void)want_workers; return NULL; }
+static void cui__sw_pool_paint(cui__sw_pool *pool, const cui__sw_job *base_job, int nworkers, int strip_h, int total_strips) {
+    cui__sw_job job = *base_job;
+    (void)pool; (void)nworkers; (void)strip_h; (void)total_strips;
+    cui__sw_run(&job);
+}
+#endif
+
 /* paints one rectangle of the frame, split in bands over persistent threads */
 static void cui__sw_paint_rect(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, int width, int height, int stride, cui_sw_format fmt,
                                int x0, int y0, int x1, int y1) {
@@ -1000,33 +1048,7 @@ static void cui__sw_paint_rect(cui_sw_renderer *r, const cui_draw_data *dd, void
         cui__sw_run(&base_job);
         return;
     }
-    int nworkers = threads - 1;
-#if defined(_WIN32)
-    pool->base_job = base_job;
-    pool->strip_h = strip_h;
-    pool->total_strips = total_strips;
-    pool->next_strip = 0;
-    InterlockedExchange(&pool->remaining, nworkers);
-    for (int i = 1; i <= nworkers; i++) SetEvent(pool->work_ev[i]);
-    cui__sw_run_strips(pool, &base_job, strip_h, total_strips);
-    WaitForSingleObject(pool->done_ev, INFINITE);
-#else
-    pthread_mutex_lock(&pool->lock);
-    pool->base_job = base_job;
-    pool->strip_h = strip_h;
-    pool->total_strips = total_strips;
-    pool->next_strip = 0;
-    for (int i = 1; i <= nworkers; i++) {
-        pool->slot_gen[i]++;
-        pthread_cond_signal(&pool->work_cv[i]);
-    }
-    pool->remaining = nworkers;
-    pthread_mutex_unlock(&pool->lock);
-    cui__sw_run_strips(pool, &base_job, strip_h, total_strips);
-    pthread_mutex_lock(&pool->lock);
-    while (pool->remaining > 0) pthread_cond_wait(&pool->done_cv, &pool->lock);
-    pthread_mutex_unlock(&pool->lock);
-#endif
+    cui__sw_pool_paint(pool, &base_job, threads - 1, strip_h, total_strips);
 }
 
 static inline uint64_t cui__sw_mix(uint64_t h, uint64_t v) {
