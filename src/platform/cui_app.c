@@ -92,6 +92,7 @@ static cui_app *cui__app_create(const cui_app_desc *desc, cui_window_backdrop ba
     memset(&cd, 0, sizeof cd);
     cd.theme = mode;
     cd.accent = d->accent;
+    cd.load_system_cjk = d->system_cjk;
     app->ui = cui_create(&cd);
     if (!app->ui) { free(app); return NULL; }
     if (!cui__plat_init(app)) {

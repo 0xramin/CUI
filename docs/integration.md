@@ -283,6 +283,26 @@ cui_set_strings(ui, &es);
 
 The date picker, date range picker, calendar, month and week calendars, gantt, calendar heatmap and file browser read the table. A component option that names its own words (the month calendar's `month_names`, the tour's button labels) wins over it. The order of day, month and year in a date stays the English one for now, and the date range picker's preset names ("Last 7 days") are not in the table yet. The English names live in one small file that only these components link, so an app without them pays nothing.
 
+### Chinese, Japanese and Korean text
+
+The built-in fonts have Latin glyphs only. `cui_font_add_system_fallback(ui)` loads the CJK face the system has and makes it a fallback of the body, medium, display and mono roles; it returns the font, or -1 when the system has none, and loads nothing in that case. `cui_ctx_desc.load_system_cjk` does the same when the context is created:
+
+```c
+cui_ctx *ui = cui_create(&(cui_ctx_desc){ .load_system_cjk = true });
+```
+
+An app that runs through `cui_app` sets `cui_app_desc.system_cjk` instead.
+
+Faces are probed in this order, and the first one that exists wins:
+
+| Platform | Faces, in the order they are probed |
+|---|---|
+| Windows | `%WINDIR%\Fonts\msyh.ttc` (Microsoft YaHei), `msyh.ttf`, `simhei.ttf` (SimHei), `simsun.ttc` (SimSun) |
+| macOS | PingFang, STHeiti Light, Arial Unicode |
+| Linux | Noto Sans CJK (`fonts-noto-cjk`, and Arch's `/usr/share/fonts/noto-cjk`), WenQuanYi Micro Hei, WenQuanYi Zen Hei, AR PL UMing |
+
+Nothing is loaded when none of them exists. Loading stays off by default because the face costs some 17 MB of memory and a few milliseconds of startup, which an app that never draws CJK should not pay. It falls back from the roles as they are when it runs, so a context made with `CUI_NO_DEFAULT_FONTS` or `no_default_fonts` loads nothing from `load_system_cjk`: set a role of your own with `cui_font_set_role` first and call `cui_font_add_system_fallback` after creating the context. Fallbacks are looked up in the order they were added, so a face added earlier wins: `cui_font_add_fallback` before `cui_font_add_system_fallback` puts your own face first, for a serif CJK font or a specific typeface, and one added after it only fills the glyphs yours lacks. A font keeps at most four fallbacks, so a role that already has four ignores the system face and keeps them. A `NotoSansCJK-Regular.ttc` holds several faces and its first is the Japanese one, so Chinese text that goes through it takes Japanese glyph forms; load a Chinese face of your own when the forms matter.
+
 ## Optional Arabic-script text shaping
 
 Configure with `-DCUI_TEXT_SHAPING=ON` to enable experimental static
