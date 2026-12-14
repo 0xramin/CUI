@@ -5523,11 +5523,11 @@ typedef struct cui_draw_data {
     int index_count;
     const cui_draw_cmd *commands;
     int command_count;
-    const cui_scroll_blit *scroll_blits;
-    int scroll_blit_count;
     int width_px, height_px;   /* framebuffer size */
     cui_color clear_color;
     cui_texture font_atlas;
+    const cui_scroll_blit *scroll_blits;
+    int scroll_blit_count;
 } cui_draw_data;
 
 /* Valid after cui_end_frame until the next cui_begin_frame. */

@@ -1536,7 +1536,7 @@ void cui__plat_wait(cui_app *app, double timeout) {
 
 static double cui__win32_min_vblank_period(const cui_app *app) {
     double hz = app && app->hz >= 24.0 && app->hz <= 1000.0 ? app->hz : 60.0;
-    return 0.5 / CUI_MAX(hz, 120.0);
+    return 0.5 / CUI_MAX(hz, 480.0);
 }
 
 static DWORD WINAPI cui__win32_vblank_thread(LPVOID arg) {
@@ -1550,7 +1550,7 @@ static DWORD WINAPI cui__win32_vblank_thread(LPVOID arg) {
             SleepConditionVariableCS(&vb->cv, &vb->lock, INFINITE);
         }
         bool stop = vb->shutdown;
-        double min_period = vb->min_period > 0.0 ? vb->min_period : (0.5 / 120.0);
+        double min_period = vb->min_period > 0.0 ? vb->min_period : (0.5 / 480.0);
         LeaveCriticalSection(&vb->lock);
         if (stop) break;
         if (slept) fast_streak = 0;
@@ -1609,7 +1609,7 @@ static cui__win32_vblank *cui__win32_vblank_ensure(cui__win32 *w) {
     if (!vb->event) { free(vb); return NULL; }
     InitializeCriticalSection(&vb->lock);
     InitializeConditionVariable(&vb->cv);
-    vb->min_period = 0.5 / 120.0;
+    vb->min_period = 0.5 / 480.0;
     vb->thread = CreateThread(NULL, 0, cui__win32_vblank_thread, vb, 0, NULL);
     if (!vb->thread) {
         DeleteCriticalSection(&vb->lock);

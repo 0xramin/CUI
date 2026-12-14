@@ -12,6 +12,8 @@ typedef struct cui_draw_data {
     int width_px, height_px;                         /* framebuffer size */
     cui_color clear_color;                           /* the theme background */
     cui_texture font_atlas;
+    const cui_scroll_blit *scroll_blits;
+    int scroll_blit_count;
 } cui_draw_data;
 
 typedef struct cui_draw_cmd {
@@ -19,6 +21,14 @@ typedef struct cui_draw_cmd {
     cui_texture texture;      /* 0 = font atlas */
     uint32_t index_offset, index_count;
 } cui_draw_cmd;
+
+typedef struct cui_scroll_blit {
+    cui_id id;
+    int x0, y0, x1, y1;       /* clipped scroll viewport in pixels */
+    int dy_px;                /* vertical scroll delta in pixels (new - old) */
+    int scroll_y_px;          /* current scroll offset in pixels */
+    int cmd_first, cmd_last;  /* command range of the scrolled content */
+} cui_scroll_blit;
 ```
 
 Draw commands in order. Each command changes at most the scissor and the texture, so a typical frame is a handful of draw calls.

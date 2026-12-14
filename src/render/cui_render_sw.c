@@ -1513,8 +1513,8 @@ static bool cui__sw_cmd_range_overlaps_empty(const cui_draw_data *dd, int first,
     for (int ci = first; ci < last; ci++) {
         const cui_draw_cmd *cmd = &dd->commands[ci];
         if (cmd->index_count == 0) continue;
-        float cx0 = CUI_MAX((float)sx0, cmd->clip.x), cy0 = CUI_MAX((float)sy0, cmd->clip.y);
-        float cx1 = CUI_MIN((float)sx1, cmd->clip.x + cmd->clip.w), cy1 = CUI_MIN((float)sy1, cmd->clip.y + cmd->clip.h);
+        float cx0 = (float)CUI_MAX(sx0, (int)floorf(cmd->clip.x)), cy0 = (float)CUI_MAX(sy0, (int)floorf(cmd->clip.y));
+        float cx1 = (float)CUI_MIN(sx1, (int)ceilf(cmd->clip.x + cmd->clip.w)), cy1 = (float)CUI_MIN(sy1, (int)ceilf(cmd->clip.y + cmd->clip.h));
         if (cx1 <= cx0 || cy1 <= cy0) continue;
         for (uint32_t k = 0; k + 2 < cmd->index_count; k += 3) {
             const uint32_t *ix = dd->indices + cmd->index_offset + k;
@@ -1534,8 +1534,8 @@ static bool cui__sw_clip_uniform_bg(const cui_draw_data *dd, int cmd_first, int 
     for (int ci = 0; ci < cmd_first; ci++) {
         const cui_draw_cmd *cmd = &dd->commands[ci];
         if (cmd->index_count == 0) continue;
-        float cx0 = CUI_MAX((float)*sx0, cmd->clip.x), cy0 = CUI_MAX((float)*sy0, cmd->clip.y);
-        float cx1 = CUI_MIN((float)*sx1, cmd->clip.x + cmd->clip.w), cy1 = CUI_MIN((float)*sy1, cmd->clip.y + cmd->clip.h);
+        float cx0 = (float)CUI_MAX(*sx0, (int)floorf(cmd->clip.x)), cy0 = (float)CUI_MAX(*sy0, (int)floorf(cmd->clip.y));
+        float cx1 = (float)CUI_MIN(*sx1, (int)ceilf(cmd->clip.x + cmd->clip.w)), cy1 = (float)CUI_MIN(*sy1, (int)ceilf(cmd->clip.y + cmd->clip.h));
         if (cx1 <= cx0 || cy1 <= cy0) continue;
         for (uint32_t k = 0; k + 2 < cmd->index_count; k += 3) {
             const uint32_t *ix = dd->indices + cmd->index_offset + k;
@@ -1558,15 +1558,15 @@ static bool cui__sw_clip_uniform_bg(const cui_draw_data *dd, int cmd_first, int 
                 q[0].color.r != q[3].color.r || q[0].color.g != q[3].color.g || q[0].color.b != q[3].color.b || q[0].color.a != q[3].color.a) return false;
             /* Partial-rect hairlines (<=2px adjacent edge from fractional rounding) trim safely. */
             if (fx0 > cx0 + 2.0f || fx1 < cx1 - 2.0f || fy0 > cy0 + 2.0f || fy1 < cy1 - 2.0f) return false;
-            if (fx0 > cx0) { *sx0 = (int)ceilf(fx0); if (*sx0 >= *sx1) return false; cx0 = CUI_MAX((float)*sx0, cmd->clip.x); }
-            if (fx1 < cx1) { *sx1 = (int)floorf(fx1); if (*sx1 <= *sx0) return false; cx1 = CUI_MIN((float)*sx1, cmd->clip.x + cmd->clip.w); }
-            if (fy0 > cy0) { *sy0 = (int)ceilf(fy0); if (*sy0 >= *sy1) return false; cy0 = CUI_MAX((float)*sy0, cmd->clip.y); }
-            if (fy1 < cy1) { *sy1 = (int)floorf(fy1); if (*sy1 <= *sy0) return false; cy1 = CUI_MIN((float)*sy1, cmd->clip.y + cmd->clip.h); }
+            if (fx0 > cx0) { *sx0 = (int)ceilf(fx0); if (*sx0 >= *sx1) return false; cx0 = (float)CUI_MAX(*sx0, (int)floorf(cmd->clip.x)); }
+            if (fx1 < cx1) { *sx1 = (int)floorf(fx1); if (*sx1 <= *sx0) return false; cx1 = (float)CUI_MIN(*sx1, (int)ceilf(cmd->clip.x + cmd->clip.w)); }
+            if (fy0 > cy0) { *sy0 = (int)ceilf(fy0); if (*sy0 >= *sy1) return false; cy0 = (float)CUI_MAX(*sy0, (int)floorf(cmd->clip.y)); }
+            if (fy1 < cy1) { *sy1 = (int)floorf(fy1); if (*sy1 <= *sy0) return false; cy1 = (float)CUI_MIN(*sy1, (int)ceilf(cmd->clip.y + cmd->clip.h)); }
             if (cmd->clip.x > (float)*sx0 || cmd->clip.x + cmd->clip.w < (float)*sx1 ||
                 cmd->clip.y > (float)*sy0 || cmd->clip.y + cmd->clip.h < (float)*sy1) return false;
             if (mode == CUI_SHADE_RRECT) {
                 float rmax = CUI_MAX(CUI_MAX(q[0].r_tl, q[0].r_tr), CUI_MAX(q[0].r_br, q[0].r_bl));
-                float inset = (q[0].border > 0 && q[0].border_color.a) ? q[0].border + 1.0f : 1.0f;
+                float inset = q[0].border > 0.0f ? q[0].border + 1.0f : 1.0f;
                 float qcx = (fx0 + fx1) * 0.5f, qcy = (fy0 + fy1) * 0.5f;
                 float bx = CUI_MAX(fabsf(((float)*sx0 + 0.5f) - qcx), fabsf(((float)*sx1 - 0.5f) - qcx));
                 float by = CUI_MAX(fabsf(((float)*sy0 + 0.5f) - qcy), fabsf(((float)*sy1 - 0.5f) - qcy));
@@ -1579,8 +1579,8 @@ static bool cui__sw_clip_uniform_bg(const cui_draw_data *dd, int cmd_first, int 
                         if (*sy0 < flat_y0) *sy0 = flat_y0;
                         if (*sy1 > flat_y1) *sy1 = flat_y1;
                         if (*sy1 - *sy0 <= 64) return false;
-                        cy0 = CUI_MAX((float)*sy0, cmd->clip.y);
-                        cy1 = CUI_MIN((float)*sy1, cmd->clip.y + cmd->clip.h);
+                        cy0 = (float)CUI_MAX(*sy0, (int)floorf(cmd->clip.y));
+                        cy1 = (float)CUI_MIN(*sy1, (int)ceilf(cmd->clip.y + cmd->clip.h));
                     } else {
                         return false;
                     }
