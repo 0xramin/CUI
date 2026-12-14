@@ -1138,7 +1138,6 @@ void cui_begin_frame(cui_ctx *ui, float dt) {
     ui->animating = false;
     ui->wakeup = -1;
     ui->cursor = CUI_CURSOR_ARROW;
-    ui->scroll_blit_count = 0;
     if (ui->settle_frames > 0) ui->settle_frames--;
 
     cui__trim_buffers(ui);   /* before anything of this frame is in them */
@@ -1240,6 +1239,8 @@ void cui_end_frame(cui_ctx *ui) {
     dd->index_count = ui->dl.idx_count;
     dd->commands = ui->dl.cmd;
     dd->command_count = ui->dl.cmd_count;
+    dd->scroll_blits = ui->dl.scroll_blits;
+    dd->scroll_blit_count = ui->dl.scroll_blit_count;
     dd->width_px = (int)(ui->vw * ui->scale + 0.5f);
     dd->height_px = (int)(ui->vh * ui->scale + 0.5f);
     dd->clear_color = ui->theme.colors[CUI_TOKEN_BACKGROUND];

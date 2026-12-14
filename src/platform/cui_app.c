@@ -358,7 +358,6 @@ void cui__app_render(cui_app *app) {
             target = app->sw_pixels;
             sw_stride = w * 4;
         }
-        cui_sw_hint_scroll(app->sw, app->ui);
         cui_sw_render(app->sw, dd, target, w, h, sw_stride, CUI_SW_BGRA);
         int rects[16][4];
         int nrects = cui_sw_last_damage_rects(app->sw, rects, 16);
@@ -436,12 +435,15 @@ bool cui_app_frame(cui_app *app) {
         }
         if ((!app->gl && !app->gpu) || app->desc.no_vsync || app->vsync_off || app->present_fast) {
 #if defined(_WIN32)
-            bool vblank_waited = (!app->gl && !app->gpu && !app->desc.no_vsync && !app->present_fast)
-                ? cui__plat_vsync_wait(app)
-                : false;
+            bool vblank_tried = !app->gl && !app->gpu && !app->desc.no_vsync && !app->present_fast;
+            bool vblank_waited = vblank_tried ? cui__plat_vsync_wait(app) : false;
             if (!vblank_waited)
 #endif
             {
+#if defined(_WIN32)
+                /* re-read the clock if cui__plat_vsync_wait blocked before timing out or failing */
+                if (vblank_tried) now = cui__plat_now();
+#endif
                 /* one frame per period, counted from when the last one began; events that come
                  * in the meantime are taken in but do not start the frame early */
                 double until = app->last_time + 1.0 / (app->desc.no_vsync && app->hz < 120 ? 120 : app->hz);

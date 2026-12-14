@@ -5508,6 +5508,14 @@ typedef struct cui_draw_cmd {
     uint32_t index_count;
 } cui_draw_cmd;
 
+typedef struct cui_scroll_blit {
+    cui_id id;
+    int x0, y0, x1, y1;         /* clipped scroll viewport in pixels */
+    int dy_px;                  /* vertical scroll delta in pixels (new - old) */
+    int scroll_y_px;            /* current scroll offset in pixels */
+    int cmd_first, cmd_last;    /* command range of the scrolled content */
+} cui_scroll_blit;
+
 typedef struct cui_draw_data {
     const cui_vertex *vertices;
     int vertex_count;
@@ -5515,6 +5523,8 @@ typedef struct cui_draw_data {
     int index_count;
     const cui_draw_cmd *commands;
     int command_count;
+    const cui_scroll_blit *scroll_blits;
+    int scroll_blit_count;
     int width_px, height_px;   /* framebuffer size */
     cui_color clear_color;
     cui_texture font_atlas;
