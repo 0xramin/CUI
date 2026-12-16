@@ -863,8 +863,9 @@ static void cui__pm_input(cui_ctx *ui, cui__pm_frame *f) {
         if (cui_key_pressed(ui, CUI_KEY_HOME)) st->key = 0;
         if (cui_key_pressed(ui, CUI_KEY_END)) st->key = f->count - 1;
         if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) st->key = -1;
-        st->key = CUI_MIN(st->key, f->count - 1);
     }
+    /* the app's list can get shorter than the part chosen, also while it is empty or a popup has the keys */
+    st->key = CUI_MIN(st->key, f->count - 1);
     f->shown = hover >= 0 ? hover : st->key;
     cui__tween(ui, &st->dim, f->shown >= 0 ? 1.0f : 0.0f, CUI__T_HOVER);
     if (f->shown >= 0) st->shown = f->shown;
