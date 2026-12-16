@@ -452,6 +452,17 @@ typedef struct {
     int undo_len, undo_cap;
 } cui__rx_m;
 
+/* the bytes . takes at i: a whole UTF-8 character, at most four bytes so that one step of the
+ * budget is never a long run of continuation bytes; 0 at the end or at a newline it skips */
+static int cui__rx_any(const cui__rx_m *M, int i) {
+    if (i < 0 || i >= M->len) return 0;
+    int c = (unsigned char)M->s[i];
+    if (c == '\n' && !(M->R->flags & CUI_REGEX_DOTALL)) return 0;
+    int j = i + 1;
+    if (c >= 0xC0) while (j < M->len && j < i + 4 && ((unsigned char)M->s[j] & 0xC0) == 0x80) j++;
+    return j - i;
+}
+
 /* one character at i for a single-character node: the byte count it takes, or 0 */
 static int cui__rx_one(const cui__rx_m *M, const cui__rx_node *n, int i) {
     if (i < 0 || i >= M->len) return 0;
@@ -459,12 +470,7 @@ static int cui__rx_one(const cui__rx_m *M, const cui__rx_node *n, int i) {
     switch (n->type) {
     case RX_CHAR: return c == n->ch ? 1 : 0;
     case RX_SET: return cui__rx_has(M->R->set[n->set], c) ? 1 : 0;
-    case RX_ANY: {
-        if (c == '\n' && !(M->R->flags & CUI_REGEX_DOTALL)) return 0;
-        int j = i + 1;
-        if (c >= 0xC0) while (j < M->len && ((unsigned char)M->s[j] & 0xC0) == 0x80) j++;
-        return j - i;
-    }
+    case RX_ANY: return cui__rx_any(M, i);
     default: return 0;
     }
 }
@@ -544,14 +550,8 @@ static int cui__rx_exec(cui__rx_m *M, int start_i) {
             if (i < M->len && (unsigned char)M->s[i] == ins->a) { i++; pc++; continue; }
             break;
         case OP_ANY: {
-            if (i < M->len) {
-                int ch = (unsigned char)M->s[i];
-                if (ch != '\n' || (R->flags & CUI_REGEX_DOTALL)) {
-                    int j = i + 1;
-                    if (ch >= 0xC0) while (j < M->len && ((unsigned char)M->s[j] & 0xC0) == 0x80) j++;
-                    i = j; pc++; continue;
-                }
-            }
+            int w = cui__rx_any(M, i);
+            if (w) { i += w; pc++; continue; }
             break;
         }
         case OP_SET:
@@ -684,8 +684,8 @@ static int cui__rx_exec(cui__rx_m *M, int start_i) {
             if (cp.type == BT_SINGLE_GREEDY) {
                 if (cp.count <= rp->min || cp.i <= cp.min_i) continue;
                 int j = cp.i - 1;
-                if (c->type == RX_ANY)
-                    while (j > cp.min_i && ((unsigned char)M->s[j] & 0xC0) == 0x80) j--;
+                if (c->type == RX_ANY)   /* back to the start of the character, as cui__rx_any took it */
+                    while (j > cp.min_i && j > cp.i - 4 && ((unsigned char)M->s[j] & 0xC0) == 0x80) j--;
                 int next_count = cp.count - 1;
                 if (next_count > rp->min && !cui__rx_push_choice(M, BT_SINGLE_GREEDY, cp.pc, j, cp.node, next_count, cp.min_i))
                     return 0;

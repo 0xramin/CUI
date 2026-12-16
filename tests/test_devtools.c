@@ -1645,6 +1645,22 @@ static void test_regex_regressions(void) {
     CHECK(cui_regex_search("a{100000}y", 0, mega, MEGA, 0, &m, &err) == -2 && err);
     CHECK(cui_regex_search("a{100000}", 0, mega, MEGA, 0, &m, &err) == 1 && m.start == 0 && m.end == 100000);
     free(mega);
+
+    /* 8. . takes a whole character of at most four bytes, so one step is never a long run of
+     * continuation bytes: 2^18 ways through (?:|) each tried . on a megabyte "character" (143 s) */
+    CHECK(rx("^.$", 0, "\xc3\x80\x80\x80\x80", 0, &a, &b) == 0);
+    CHECK(rx("^..$", 0, "\xc3\x80\x80\x80\x80", 0, &a, &b) == 1 && a == 0 && b == 5);
+    CHECK(rx("^.$", 0, "\xf0\x9f\x98\x80", 0, &a, &b) == 1 && a == 0 && b == 4);
+    mega = malloc(MEGA + 1);
+    CHECK(mega != NULL);
+    mega[0] = (char)0xc3;
+    memset(mega + 1, 0x80, MEGA - 1);
+    mega[MEGA] = 0;
+    char wide[128] = "";
+    for (int k = 0; k < 18; k++) strcat(wide, "(?:|)");
+    strcat(wide, ".x");
+    CHECK(cui_regex_search(wide, 0, mega, MEGA, 0, &m, NULL) == 0);
+    free(mega);
 }
 
 typedef struct { char pat[128]; char text[512]; int flags; cui_regex_tester_result r; } rt_ctx;
