@@ -645,7 +645,7 @@ static int cui__rx_exec(cui__rx_m *M, int start_i) {
                     int w = cui__rx_one(M, c, j);
                     if (!w) goto single_fail;
                     j += w; count++;
-                    if ((count & 1023) == 0 && !cui__rx_budget(M)) return 0;
+                    if (!cui__rx_budget(M)) return 0;   /* every character taken is a step */
                 }
                 if (count < lim && !cui__rx_push_choice(M, BT_SINGLE_LAZY, pc + 1, j, ins->a, count, i)) return 0;
                 i = j; pc++;
@@ -656,7 +656,7 @@ static int cui__rx_exec(cui__rx_m *M, int start_i) {
                     int w = cui__rx_one(M, c, j);
                     if (!w) break;
                     j += w; count++;
-                    if ((count & 1023) == 0 && !cui__rx_budget(M)) return 0;
+                    if (!cui__rx_budget(M)) return 0;
                 }
                 if (count < rp->min) break;
                 if (count > rp->min && !cui__rx_push_choice(M, BT_SINGLE_GREEDY, pc + 1, j, ins->a, count, i)) return 0;

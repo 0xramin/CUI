@@ -1633,6 +1633,18 @@ static void test_regex_regressions(void) {
     CHECK(rx("^[^x]*\\xA9$", 0, "\xc3\xa9", 0, &a, &b) == 1 && a == 0 && b == 2);
     CHECK(rx("^[^x]*z$", 0, "\xc3\xa9", 0, &a, &b) == 0);
     CHECK(rx("^.*\\xA9$", 0, "\xc3\xa9", 0, &a, &b) == 0);
+
+    /* 7. Every character a repeat takes is a step: a{100000}y over a megabyte of a's scans
+     * 10^11 characters and stops at the budget at once, where it took a minute */
+    enum { MEGA = 1 << 20 };
+    char *mega = malloc(MEGA + 1);
+    CHECK(mega != NULL);
+    memset(mega, 'a', MEGA);
+    mega[MEGA] = 0;
+    err = NULL;
+    CHECK(cui_regex_search("a{100000}y", 0, mega, MEGA, 0, &m, &err) == -2 && err);
+    CHECK(cui_regex_search("a{100000}", 0, mega, MEGA, 0, &m, &err) == 1 && m.start == 0 && m.end == 100000);
+    free(mega);
 }
 
 typedef struct { char pat[128]; char text[512]; int flags; cui_regex_tester_result r; } rt_ctx;
