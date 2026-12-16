@@ -9980,6 +9980,50 @@ static void test_large_chart_ranges(void) {
     }
 }
 
+/* a donut with its app's values, labels and count; its rect for the pointer */
+typedef struct { const float *values; const char *const *labels; int count; cui_rect r; } donut_case;
+static void build_donut(cui_ctx *ui, void *u) {
+    donut_case *c = u;
+    cui_column(ui, .pad = 20, .width = CUI_FILL) {
+        cui_donut_chart(ui, "d", c->values, c->labels, c->count, .height = 180, .no_legend = true);
+        c->r = cui_last_rect(ui);
+    }
+}
+
+/* The app's list can get shorter while a segment is hovered: no segment, no pointer, or the
+ * pointer leaving in the same frame. The hover fading out then shows no segment the list no
+ * longer has; the frame is the one a donut never hovered draws. */
+static void test_donut_shorter_list(void) {
+    printf("donut: a list that gets shorter under the pointer\n");
+    static const float v[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+    static const char *const l[8] = { "a", "b", "c", "d", "e", "f", "g", "h" };
+    for (int left = 0; left < 2; left++) {   /* 0: no segment left, the pointer stays; 1: two left, the pointer leaves */
+        int n = left ? 2 : 0, w0, h0, w1, h1;
+        /* the reference: the shorter list, never hovered */
+        cui_ctx *ref = new_ctx();
+        cui_set_reduced_motion(ref, false);
+        donut_case c = { v, l, n, { 0 } };
+        run(ref, build_donut, &c, 120);
+        unsigned char *want = render_px(ref, &w0, &h0);
+        cui_destroy(ref);
+        /* the last of eight segments hovered (it starts at the top and runs clockwise), then the shorter list */
+        cui_ctx *ui = new_ctx();
+        cui_set_reduced_motion(ui, false);
+        donut_case h = { v, l, 8, { 0 } };
+        run(ui, build_donut, &h, 120);
+        float a = 337.5f * 3.14159265f / 180, rad = h.r.h * 0.4f;
+        cui_input_mouse_move(ui, h.r.x + h.r.h * 0.5f + sinf(a) * rad, h.r.y + h.r.h * 0.5f - cosf(a) * rad);
+        run(ui, build_donut, &h, 30);
+        h.count = n;
+        if (left) cui_input_mouse_leave(ui);
+        run(ui, build_donut, &h, 1);
+        unsigned char *got = render_px(ui, &w1, &h1);
+        CHECK(w0 == w1 && h0 == h1 && memcmp(want, got, (size_t)w0 * h0 * 4) == 0);
+        free(want); free(got);
+        cui_destroy(ui);
+    }
+}
+
 static void test_viz(void) {
     printf("more charts: hit testing for every chart, empty and degenerate data\n");
     cui_ctx *ui = new_ctx();
@@ -14310,6 +14354,7 @@ int main(void) {
     test_media();
     test_viz();
     test_large_chart_ranges();
+    test_donut_shorter_list();
     test_motion();
     test_typing_indicator_motion();
     test_running_task_motion();

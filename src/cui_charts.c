@@ -680,7 +680,8 @@ void cui_donut_chart_ex(cui_ctx *ui, const char *id_str, const float *values, co
     for (int k = 0; k < count; k++) p->values[k] = values[k] > 0 ? values[k] : 0;
     p->count = count; p->intro = st->intro.x; p->total = total;
     p->format = o->format ? cui__frame_strdup(ui, o->format, -1) : NULL;
-    p->hover = st->hover_t > 0.01f ? st->hover : -1;
+    /* the segment fading out after the pointer left: none when the app's list no longer has it */
+    p->hover = st->hover_t > 0.01f && st->hover < count ? st->hover : -1;
     p->hover_t = st->hover_t;
     p->labels = NULL;
     if (labels) {
