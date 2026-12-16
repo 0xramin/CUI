@@ -93,8 +93,8 @@ typedef struct cui_app_desc {
     cui_accent accent;
     bool follow_system_theme;   /* use the OS light/dark setting where available */
     /* Load the CJK font the system has and make it a fallback of the text roles, as
-     * cui_ctx_desc.load_system_cjk does for cui_create. Off by default: the face costs
-     * some 17 MB of memory and a few milliseconds of startup.
+     * cui_ctx_desc.load_system_cjk does for cui_create. Off by default: the face takes
+     * 17 to 20 MB of memory and up to about 10 ms of startup.
      * Default: off. */
     bool system_cjk;
     /* Linux: the app's ID, which is the name of its .desktop file without

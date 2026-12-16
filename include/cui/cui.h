@@ -496,13 +496,14 @@ CUI_API void cui_font_set_role(cui_ctx *ui, cui_font role, cui_font font);
 CUI_API void cui_font_add_fallback(cui_ctx *ui, cui_font font, cui_font fallback);
 /* Load the CJK font the system has and make it a fallback of the body, medium,
  * display and mono roles, so Chinese, Japanese and Korean text draws without the
- * app loading a face of its own. Faces are probed in a fixed order -- Microsoft
+ * app loading a face of its own. Faces are probed in a fixed order (Microsoft
  * YaHei, SimHei, SimSun under %WINDIR%\Fonts on Windows; PingFang, STHeiti,
- * Arial Unicode on macOS; Noto Sans CJK, WenQuanYi and AR PL UMing on Linux --
+ * Arial Unicode on macOS; Noto Sans CJK, WenQuanYi and AR PL UMing on Linux),
  * and the first one found wins. Returns the font, or -1 when the system has none,
- * in which case nothing is loaded. Off by default, because the face costs some
- * 17 MB of memory and a few milliseconds of startup that an app without CJK text
- * should not pay; cui_ctx_desc.load_system_cjk calls this when the context is made.
+ * in which case nothing is loaded. Off by default, because the face takes as much
+ * memory as its file (17 to 20 MB) and reading it adds up to about 10 ms to startup,
+ * which an app without CJK text should not pay; cui_ctx_desc.load_system_cjk calls
+ * this when the context is made. Each call loads the face again: call it once.
  * It falls back from the roles as they are when it runs, so a context made with
  * no_default_fonts (or a CUI_NO_DEFAULT_FONTS build) loads nothing: set your own
  * role with cui_font_set_role first and call this afterwards. */

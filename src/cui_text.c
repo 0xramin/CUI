@@ -242,7 +242,7 @@ void cui_font_add_fallback(cui_ctx *ui, cui_font font, cui_font fallback) {
 
 /* The built-in fonts have Latin glyphs only, so CJK text needs a face the system
  * already has. Reading one costs a few milliseconds at startup and the face's
- * memory (about 17 MB for Microsoft YaHei), which an app that never draws CJK
+ * memory (17 to 20 MB for the faces below), which an app that never draws CJK
  * should not pay, so this runs only when the app asks for it: through
  * cui_ctx_desc.load_system_cjk, or by calling this. */
 cui_font cui_font_add_system_fallback(cui_ctx *ui) {
@@ -267,6 +267,8 @@ cui_font cui_font_add_system_fallback(cui_ctx *ui) {
     };
     for (int i = 0; i < (int)(sizeof paths / sizeof paths[0]) && cjk < 0; i++)
         cjk = cui_font_load_file(ui, paths[i]);
+#elif defined(__wasm__) || defined(__EMSCRIPTEN__) || defined(CUI_NO_FILESYSTEM)
+    /* no system font files to read here, as for the emoji font */
 #else
     static const char *const paths[] = {
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",   /* Debian, Ubuntu, Fedora */

@@ -4863,6 +4863,28 @@ static void test_tree_table_drag(void) {
       CHECK(cui_tree_move(m, 6, root, mv, 2, 0, CUI_TREE_DROP_AFTER) == root && m[0].first_child == 1 && m[1].next_sibling == 2 && m[0].next_sibling == -1); }
 }
 
+/** The system CJK face loads only when asked for. A context with no fonts has no role to fall
+ * back from and reads nothing; otherwise the face, when this system has one, draws an ideograph
+ * one em wide in every text role. */
+static void test_system_cjk_fallback(void) {
+    printf("system CJK fallback: only on request, for every text role\n");
+    cui_ctx *ui = cui_create(&(cui_ctx_desc){ .renderer = cui_sw_iface(g_sw), .no_default_fonts = true, .load_system_cjk = true });
+    CHECK(cui_font_add_system_fallback(ui) == -1);
+    cui_destroy(ui);
+    ui = new_ctx();
+    cui_font cjk = cui_font_add_system_fallback(ui);
+    if (cjk >= 0) {
+        static const cui_font roles[] = { CUI_FONT_BODY, CUI_FONT_MEDIUM, CUI_FONT_DISPLAY, CUI_FONT_MONO };
+        for (int i = 0; i < 4; i++) {
+            float w = cui_measure_text(ui, roles[i], 20, "\xe4\xb8\xad", -1).width;   /* U+4E2D */
+            CHECK(fabsf(w - 20) < 2);
+        }
+    } else {
+        printf("    this system has none of the faces: nothing more to check\n");
+    }
+    cui_destroy(ui);
+}
+
 static void test_text_capacity(void) {
     printf("text input: respects buffer capacity\n");
     cui_ctx *ui = new_ctx();
@@ -14362,6 +14384,7 @@ int main(void) {
     test_tabs_initial_reveal();
     test_tab_step();
     test_ai();
+    test_system_cjk_fallback();
     test_text_capacity();
     test_dialog();
     test_dialog_escape_after_edit();
