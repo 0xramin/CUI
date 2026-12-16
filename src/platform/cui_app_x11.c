@@ -102,6 +102,7 @@ typedef struct {
     Window xdnd_source;
     int xdnd_version;
     float xdnd_x, xdnd_y;
+    cui_key keypad_keys[256];   /* by keycode: the key a keypad press reported, for its release */
 } cui__x11;
 
 static cui__x11 *cui__x(cui_app *app) { return app->plat; }
@@ -834,13 +835,19 @@ static void cui__x11_event(cui_app *app, XEvent *ev) {
     case KeyRelease: {
         bool down = ev->type == KeyPress;
         KeySym ks = XLookupKeysym(&ev->xkey, 0);
-        if (IsKeypadKey(ks)) {
+        bool keypad = IsKeypadKey(ks);
+        if (keypad) {
             unsigned int modifiers;
             KeySym effective;
             if (XkbLookupKeySym(x->dpy, ev->xkey.keycode, ev->xkey.state, &modifiers, &effective)) ks = effective;
         }
         int mods = cui__x11_mods(ev->xkey.state);
         cui_key k = cui__x11_key(ks);
+        if (keypad) {   /* the release ends the key the press began, though Shift or Num Lock changed between them */
+            unsigned code = ev->xkey.keycode & 255u;
+            if (down) x->keypad_keys[code] = k;
+            else { k = x->keypad_keys[code]; x->keypad_keys[code] = CUI_KEY_NONE; }
+        }
         if (k) cui_input_key(ui, k, down, mods);
         else {
             /* a modifier on its own; X reports the state from before this event, so apply the change */
