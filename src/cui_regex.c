@@ -684,8 +684,14 @@ static int cui__rx_exec(cui__rx_m *M, int start_i) {
             if (cp.type == BT_SINGLE_GREEDY) {
                 if (cp.count <= rp->min || cp.i <= cp.min_i) continue;
                 int j = cp.i - 1;
-                if (c->type == RX_ANY)   /* back to the start of the character, as cui__rx_any took it */
-                    while (j > cp.min_i && j > cp.i - 4 && ((unsigned char)M->s[j] & 0xC0) == 0x80) j--;
+                if (c->type == RX_ANY) {
+                    /* back to the start of the character . took last: a lead byte whose character
+                     * ends here, or else the byte before, which . took alone (a continuation byte
+                     * it reached mid-character, as after [^x]* gave back part of one) */
+                    int k = j;
+                    while (k > cp.min_i && k > cp.i - 4 && ((unsigned char)M->s[k] & 0xC0) == 0x80) k--;
+                    if (k < j && (unsigned char)M->s[k] >= 0xC0 && cui__rx_any(M, k) == cp.i - k) j = k;
+                }
                 int next_count = cp.count - 1;
                 if (next_count > rp->min && !cui__rx_push_choice(M, BT_SINGLE_GREEDY, cp.pc, j, cp.node, next_count, cp.min_i))
                     return 0;

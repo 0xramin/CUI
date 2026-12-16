@@ -1651,6 +1651,13 @@ static void test_regex_regressions(void) {
     CHECK(rx("^.$", 0, "\xc3\x80\x80\x80\x80", 0, &a, &b) == 0);
     CHECK(rx("^..$", 0, "\xc3\x80\x80\x80\x80", 0, &a, &b) == 1 && a == 0 && b == 5);
     CHECK(rx("^.$", 0, "\xf0\x9f\x98\x80", 0, &a, &b) == 1 && a == 0 && b == 4);
+
+    /* 9. .+ gives back the character it took: after [^x]* gave back the end of a character, .
+     * took its continuation bytes one at a time, and giving one back must not skip the other */
+    CHECK(rx("^[^x]*.+\\x82\\xAC$", 0, "\xe2\x82\xac", 0, &a, &b) == 0);
+    CHECK(rx("^[^x]*.+\\xAC$", 0, "\xe2\x82\xac", 0, &a, &b) == 1 && a == 0 && b == 3);
+    CHECK(rx("^(.*)\\x82", 0, "\xe2\x82\xac\xe2\x82\xac", 0, &a, &b) == 0);
+    CHECK(rx("^(.*).$", 0, "a\xe2\x82\xac", 0, &a, &b) == 1 && b == 4);
     mega = malloc(MEGA + 1);
     CHECK(mega != NULL);
     mega[0] = (char)0xc3;
