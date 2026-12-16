@@ -115,7 +115,7 @@ typedef struct cui_app_desc {
      * cui_ctx_desc.load_system_cjk does for cui_create. Off by default: the face takes
      * 17 to 20 MB of memory and up to about 10 ms of startup.
      * Default: off. */
-    bool system_cjk;
+    bool load_system_cjk;
 } cui_app_desc;
 
 CUI_API cui_app *cui_app_create(const cui_app_desc *desc);

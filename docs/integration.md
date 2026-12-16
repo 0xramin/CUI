@@ -291,7 +291,7 @@ The built-in fonts have Latin glyphs only. `cui_font_add_system_fallback(ui)` lo
 cui_ctx *ui = cui_create(&(cui_ctx_desc){ .load_system_cjk = true });
 ```
 
-An app that runs through `cui_app` sets `cui_app_desc.system_cjk` instead.
+An app that runs through `cui_app` sets `cui_app_desc.load_system_cjk` instead.
 
 Faces are probed in this order, and the first one that exists wins:
 
