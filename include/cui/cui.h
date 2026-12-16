@@ -4823,11 +4823,14 @@ CUI_API cui_rect cui_trace_span_rect(cui_ctx *ui, cui_id trace, const cui_trace_
 /* ---- Regular expressions and the regex tester ---- */
 
 /* A backtracking engine for the common syntax: literals and escapes, . [] [^]
- * with ranges, \d \w \s \D \W \S, \b \B, ^ $, groups ( ), (?: ) and
- * (?<name> ), | and the quantifiers * + ? {n} {n,} {n,m}, each with a lazy ?.
- * Lookaround and backreferences are not supported. cui_regex_search finds the
- * first match at or after `from` and returns 1, 0 for none, -1 for an invalid
- * pattern and -2 when matching would take too long (*error says why). */
+ * with ranges ([\b] is a backspace), \d \w \s \D \W \S, \b \B, ^ $, groups
+ * ( ), (?: ), (?<name> ) and (?P<name> ) nested up to 63 deep, | and the
+ * quantifiers * + ? {n} {n,} {n,m}, each with a lazy ?, on up to 128 groups
+ * in a pattern (a repeated character or class does not count). Lookaround and
+ * backreferences are not supported. cui_regex_search finds the first match at
+ * or after `from` and returns 1, 0 for none, -1 for an invalid pattern and -2
+ * when matching would take too long, with a budget that grows with the text
+ * searched (*error says why). */
 #define CUI_REGEX_GROUPS 10
 enum { CUI_REGEX_ICASE = 1, CUI_REGEX_MULTILINE = 2, CUI_REGEX_DOTALL = 4 };
 typedef struct cui_regex_match {
