@@ -57,14 +57,16 @@ struct cui_app {
 
 /* A burst of results must not fill the window's event queue. Only the first
  * caller posts. Clear the flag before the loop reads the results so that a
- * later publication gets its own frame. */
+ * later publication gets its own frame. The reset is an exchange, as on MSVC,
+ * and not a store: it reads what the last caller wrote, so the frame sees what
+ * every caller published before its call, even through relaxed atomics. */
 #ifdef _MSC_VER
 #include <intrin.h>
 static inline bool cui__app_wake_claim(cui_app *app) { return _InterlockedExchange(&app->wake_posted, 1) == 0; }
 static inline void cui__app_wake_reset(cui_app *app) { _InterlockedExchange(&app->wake_posted, 0); }
 #else
 static inline bool cui__app_wake_claim(cui_app *app) { return __atomic_exchange_n(&app->wake_posted, 1, __ATOMIC_SEQ_CST) == 0; }
-static inline void cui__app_wake_reset(cui_app *app) { __atomic_store_n(&app->wake_posted, 0, __ATOMIC_SEQ_CST); }
+static inline void cui__app_wake_reset(cui_app *app) { (void)__atomic_exchange_n(&app->wake_posted, 0, __ATOMIC_SEQ_CST); }
 #endif
 
 /* Implemented by each backend. */
