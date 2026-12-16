@@ -16,6 +16,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - Color picker: a field with the hex value, to type or paste a color as `#7747ff`, `7747FF` or `#74f`. The gradient editor and the property grid use the same picker, so they have it too ([#278](https://github.com/yappologistic/CUI/pull/278), [#277](https://github.com/yappologistic/CUI/issues/277)).
 - `cui_theme.spacing` scales the gaps and padding inside buttons and property inspectors. Two-column inspector rows now follow `control_md`. See [Button and inspector spacing](docs/theming.md#button-and-inspector-spacing) ([#242](https://github.com/yappologistic/CUI/pull/242), [#205](https://github.com/yappologistic/CUI/issues/205)).
 - Rows can align their children to a baseline: with `CUI_ALIGN_BASELINE`, text of any size stands on one line, also inside buttons, fields and nested boxes. See [Layout](docs/layout.md#baselines) ([#301](https://github.com/yappologistic/CUI/pull/301), [#300](https://github.com/yappologistic/CUI/issues/300)).
+- **Android soft keyboards type into CUI**: `CuiActivity` keeps a live connection to the focused field: the field's document reaches the IME each frame (password fields mirror a placeholder, so what you type never reaches the keyboard), and swipe typing, autocorrect, Gboard's caret preview and soft-key events come back as edits. Components that are not text fields (the code editor, the one-time-code input, the shortcut recorder) still receive commits and key events.
 
 ### Changed
 
