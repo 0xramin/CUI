@@ -788,7 +788,8 @@ static bool cui__model_item(cui_ctx *ui, const cui_model *m, bool checked) {
     cui__close(ui);
     if (checked) cui__icon_node(ui, CUI_ICON_CHECK, 16, CUI_C(ui, FOREGROUND));
     cui__close(ui);
-    bool chosen = r.clicked || (hl && cui_key_pressed(ui, CUI_KEY_ENTER));
+    /* A closing popup still draws its highlight inside a disabled scope. */
+    bool chosen = r.clicked || (hl && !cui_is_disabled(ui) && cui_key_pressed(ui, CUI_KEY_ENTER));
     if (chosen) { cui__close_all_popups(ui); ui->kpressed[CUI_KEY_ENTER] = 0; }
     return chosen;
 }

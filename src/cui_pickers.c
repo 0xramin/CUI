@@ -78,7 +78,9 @@ static bool cui__check_item(cui_ctx *ui, const char *label, const char *icon, bo
     ui->nodes[t].line_height = 1.3f;
     ui->nodes[t].w = CUI_FILL;
     cui__close(ui);
-    bool toggle = r.clicked || (hl && (cui_key_pressed(ui, CUI_KEY_ENTER) || cui_shortcut(ui, 0, CUI_KEY_SPACE)));
+    /* A closing popup still draws its highlight inside a disabled scope. */
+    bool toggle = r.clicked || (hl && !cui_is_disabled(ui) &&
+                                 (cui_key_pressed(ui, CUI_KEY_ENTER) || cui_shortcut(ui, 0, CUI_KEY_SPACE)));
     return toggle;
 }
 
