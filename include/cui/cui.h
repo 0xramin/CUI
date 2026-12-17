@@ -3067,7 +3067,8 @@ CUI_API void cui_veil_end(cui_ctx *ui);
 /* ------------------------------------------------------------------------ */
 
 /* Multi-select: a field with chips for the chosen items and a list with
- * checkboxes (and search). selected[i] is true for chosen items. */
+ * checkboxes (and search). selected[i] is true for chosen items.
+ * With focus in the search field, Space edits the query and Enter toggles the highlighted item. */
 typedef struct cui_multi_select_opts {
     int _;
     const char *label;

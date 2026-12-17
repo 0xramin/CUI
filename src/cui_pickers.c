@@ -173,11 +173,13 @@ bool cui_multi_select_ex(cui_ctx *ui, const char *id_str, const char *const *ite
             io.placeholder = "Search";
             io.size = CUI_SIZE_SM;
             cui_id sid = cui_make_id(ui, "#q");
-            if (p && p->opened_frame == ui->frame - 1) ui->focus = sid;
+            if (p && p->opened_frame == ui->frame - 1 && !cui_is_disabled(ui) && ui->focus == id) ui->focus = sid;
             int box = cui__node_new(ui, 0);
             ui->nodes[box].pad[0] = 2; ui->nodes[box].pad[2] = 4;
             cui__open(ui, box);
             cui__text_field(ui, sid, st->query, sizeof st->query, &io, false, 0, CUI_ICON_SEARCH);
+            /* Space belongs to the focused search field, not the highlighted checkbox. */
+            if (ui->focus == sid && !cui_is_disabled(ui)) ui->kpressed[CUI_KEY_SPACE] = 0;
             cui__close(ui);
         }
         /* header: how many are chosen, and a way to clear them */
