@@ -30,9 +30,10 @@ bool cui_hover_card_begin(cui_ctx *ui, const char *id_str, const cui_hover_card_
         st->enter_t = 0;
         if (st->leave_t == 0) st->leave_t = ui->time;
     }
-    if (!p->open && on_anchor && !st->dismissed) {
+    /* Release provides the next input frame while the button is down. */
+    if (!p->open && on_anchor && !st->dismissed && !ui->mdown[0]) {
         double waited = ui->time - st->enter_t;
-        if (waited >= delay && !ui->mdown[0]) { cui__popup_set(ui, pid, true); p->at_mouse = false; }
+        if (waited >= delay) { cui__popup_set(ui, pid, true); p->at_mouse = false; }
         else cui__wakeup_after(ui, (float)(delay - waited) + 0.01f);
     }
     if (p->open && !on_anchor && !on_card) {
