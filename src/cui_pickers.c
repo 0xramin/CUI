@@ -78,9 +78,7 @@ static bool cui__check_item(cui_ctx *ui, const char *label, const char *icon, bo
     ui->nodes[t].line_height = 1.3f;
     ui->nodes[t].w = CUI_FILL;
     cui__close(ui);
-    /* A closing popup still draws its highlight inside a disabled scope. */
-    bool toggle = r.clicked || (hl && !cui_is_disabled(ui) &&
-                                 (cui_key_pressed(ui, CUI_KEY_ENTER) || cui_shortcut(ui, 0, CUI_KEY_SPACE)));
+    bool toggle = r.clicked || (hl && (cui_key_pressed(ui, CUI_KEY_ENTER) || cui_shortcut(ui, 0, CUI_KEY_SPACE)));
     return toggle;
 }
 
@@ -219,7 +217,12 @@ bool cui_multi_select_ex(cui_ctx *ui, const char *id_str, const char *const *ite
         for (int k = 0; k < count; k++) {
             if (o->searchable && !cui__contains_nocase(items[k], st->query)) continue;
             cui_push_id_int(ui, k);
-            if (cui__check_item(ui, items[k], o->icons ? o->icons[k] : NULL, selected[k], index, nav)) { selected[k] = !selected[k]; changed = true; }
+            /* Draw fading rows even when the disabled stack has no room for the exit scope. */
+            bool toggle = cui__check_item(ui, items[k], o->icons ? o->icons[k] : NULL, selected[k], index, nav);
+            if (toggle && p && p->open && !cui_is_disabled(ui)) {
+                selected[k] = !selected[k];
+                changed = true;
+            }
             cui_pop_id(ui);
             index++;
             visible++;

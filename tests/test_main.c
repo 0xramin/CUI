@@ -2621,14 +2621,17 @@ typedef struct {
     int model, flags;
     char draft[32];
     cui_id anchor;
+    int depth;
 } picker_keys;
 
 static void build_multi_keys(cui_ctx *ui, void *user) {
     picker_keys *s = user;
     static const char *items[] = { "Alpha", "Beta Test" };
+    for (int i = 0; i < s->depth; ++i) cui_push_disabled(ui, false);
     cui_push_disabled(ui, s->disabled);
     s->changed = cui_multi_select(ui, "multi", items, 2, s->selected, .searchable = false);
     cui_pop_disabled(ui);
+    for (int i = 0; i < s->depth; ++i) cui_pop_disabled(ui);
     s->anchor = cui_make_id(ui, "multi");
 }
 
@@ -2636,10 +2639,12 @@ static void build_multi_keys(cui_ctx *ui, void *user) {
 static void build_model_keys(cui_ctx *ui, void *user) {
     picker_keys *s = user;
     static const cui_model models[] = { { .name = "First" }, { .name = "Second" } };
+    for (int i = 0; i < s->depth; ++i) cui_push_disabled(ui, false);
     cui_push_disabled(ui, s->disabled);
     s->flags = cui_chat_composer(ui, "chat", s->draft, sizeof s->draft,
                                  .models = models, .model_count = 2, .model = &s->model);
     cui_pop_disabled(ui);
+    for (int i = 0; i < s->depth; ++i) cui_pop_disabled(ui);
     cui_push_id(ui, "chat");
     s->anchor = cui_make_id(ui, "model");
     cui_pop_id(ui);
@@ -2658,9 +2663,9 @@ static void open_picker_keys(cui_ctx *ui, build_fn build, picker_keys *s, cui_ke
 }
 
 /** Space still toggles without a search field. Escape leaves fading rows inert. */
-static void test_multi_closing_keys(cui_key activation) {
+static void test_multi_closing_keys(cui_key activation, int depth) {
     cui_ctx *ui = new_ctx();
-    picker_keys s = { 0 };
+    picker_keys s = { .depth = depth };
     open_picker_keys(ui, build_multi_keys, &s, CUI_KEY_SPACE);
     key(ui, build_multi_keys, &s, CUI_KEY_SPACE, 0);
     CHECK(s.changed && s.selected[0]);
@@ -2683,9 +2688,9 @@ static void test_multi_disabled_keys(void) {
 }
 
 /** Compare a live model menu with the same highlight during dismissal or disablement. */
-static void test_model_keys(bool dismiss, bool disable) {
+static void test_model_keys(bool dismiss, bool disable, int depth) {
     cui_ctx *ui = new_ctx();
-    picker_keys s = { .model = 1 };
+    picker_keys s = { .model = 1, .depth = depth };
     open_picker_keys(ui, build_model_keys, &s, CUI_KEY_SPACE);
     if (dismiss) {
         key(ui, build_model_keys, &s, CUI_KEY_ESCAPE, 0);
@@ -14451,11 +14456,14 @@ int main(void) {
     test_swipe();
     test_scroll_swipe();
     test_multi_disabled_keys();
-    test_multi_closing_keys(CUI_KEY_ENTER);
-    test_multi_closing_keys(CUI_KEY_SPACE);
-    test_model_keys(false, false);
-    test_model_keys(true, false);
-    test_model_keys(false, true);
+    /* The fixture adds one scope. At 32 the exit animation cannot push another. */
+    for (int depth = 0; depth <= 31; depth += 31) {
+        test_multi_closing_keys(CUI_KEY_ENTER, depth);
+        test_multi_closing_keys(CUI_KEY_SPACE, depth);
+        test_model_keys(false, false, depth);
+        test_model_keys(true, false, depth);
+    }
+    test_model_keys(false, true, 0);
     test_scroll_pickers();
     test_date_math();
     test_strings();
