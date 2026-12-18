@@ -1022,7 +1022,7 @@ static inline uint64_t cui__sw_word(const unsigned char *p, size_t i) {
     memcpy(&v, p + 8 * i, 8);
     return v;
 }
-static inline uint64_t cui__sw_hash_quad(const cui_vertex q[4], uint64_t seed) {
+static uint64_t cui__sw_hash_quad(const cui_vertex q[4], uint64_t seed) {
     if (q[0].y == q[1].y && q[1].x == q[2].x && q[2].y == q[3].y && q[3].x == q[0].x) {
         int mode = (int)(q[0].mode + 0.5f);
         if (mode == CUI_SHADE_TEXT && memcmp(&q[0].color, &q[1].color, 4) == 0 &&
@@ -1048,16 +1048,43 @@ static inline uint64_t cui__sw_hash_quad(const cui_vertex q[4], uint64_t seed) {
     size_t nwords = (4 * sizeof(cui_vertex)) / 8;
     uint64_t h0 = seed, h1 = seed ^ 0x9E3779B97F4A7C15ull;
     uint64_t h2 = seed ^ 0xBF58476D1CE4E5B9ull, h3 = seed ^ 0x94D049BB133111EBull;
-    size_t i = 0;
-    for (; i + 4 <= nwords; i += 4) {
+    size_t tail = nwords & 3u;
+    size_t base = nwords - tail;
+    for (size_t i = 0; i < base; i += 4) {
         h0 = cui__sw_mix(h0, cui__sw_word(u, i + 0));
         h1 = cui__sw_mix(h1, cui__sw_word(u, i + 1));
         h2 = cui__sw_mix(h2, cui__sw_word(u, i + 2));
         h3 = cui__sw_mix(h3, cui__sw_word(u, i + 3));
     }
     uint64_t h = cui__sw_mix(cui__sw_mix(h0, h1), cui__sw_mix(h2, h3));
-    for (; i < nwords; i++) h = cui__sw_mix(h, cui__sw_word(u, i));
+    for (size_t j = 0; j < tail; j++) h = cui__sw_mix(h, cui__sw_word(u, base + j));
     return h;
+}
+
+static inline bool cui__sw_prim_is_quad(const cui_draw_cmd *cmd, uint32_t k, const uint32_t *ix) {
+    return k + 5 < cmd->index_count && ix[3] == ix[0] && ix[4] == ix[2] &&
+           ix[1] == ix[0] + 1 && ix[2] == ix[0] + 2 && ix[5] == ix[0] + 3;
+}
+
+static void cui__sw_prim_bounds(const cui_vertex *verts, const uint32_t *ix, bool is_quad, float *fx0, float *fy0, float *fx1, float *fy1) {
+    int count = is_quad ? 4 : 3;
+    const cui_vertex *v0 = &verts[ix[0]];
+    float x0 = v0->x, x1 = v0->x, y0 = v0->y, y1 = v0->y;
+    for (int i = 1; i < count; i++) {
+        const cui_vertex *v = is_quad ? &v0[i] : &verts[ix[i]];
+        if (v->x < x0) x0 = v->x;
+        if (v->x > x1) x1 = v->x;
+        if (v->y < y0) y0 = v->y;
+        if (v->y > y1) y1 = v->y;
+    }
+    *fx0 = x0; *fy0 = y0; *fx1 = x1; *fy1 = y1;
+}
+
+static uint64_t cui__sw_hash_prim(const cui_vertex *verts, const uint32_t *ix, bool is_quad, uint64_t seed) {
+    if (is_quad) return cui__sw_hash_quad(&verts[ix[0]], seed);
+    uint64_t h = cui__sw_hash_bytes(&verts[ix[0]], sizeof verts[0], seed);
+    h = cui__sw_hash_bytes(&verts[ix[1]], sizeof verts[0], h);
+    return cui__sw_hash_bytes(&verts[ix[2]], sizeof verts[0], h);
 }
 
 /* each tile's hash: everything drawn over it, in order, with its clip and texture;
@@ -1086,57 +1113,37 @@ static void cui__sw_tile_hashes(cui_sw_renderer *r, const cui_draw_data *dd, uin
             }
         for (uint32_t k = 0; k + 2 < cmd->index_count; k += 3) {
             const uint32_t *ix = dd->indices + cmd->index_offset + k;
-            if (k + 5 < cmd->index_count && ix[3] == ix[0] && ix[4] == ix[2] && ix[1] == ix[0] + 1 && ix[2] == ix[0] + 2 && ix[5] == ix[0] + 3) {
-                const cui_vertex *q = &dd->vertices[ix[0]];
-                float x0 = CUI_MIN(CUI_MIN(q[0].x, q[1].x), CUI_MIN(q[2].x, q[3].x));
-                float x1 = CUI_MAX(CUI_MAX(q[0].x, q[1].x), CUI_MAX(q[2].x, q[3].x));
-                float y0 = CUI_MIN(CUI_MIN(q[0].y, q[1].y), CUI_MIN(q[2].y, q[3].y));
-                float y1 = CUI_MAX(CUI_MAX(q[0].y, q[1].y), CUI_MAX(q[2].y, q[3].y));
-                x0 = CUI_MAX(x0, clx0); y0 = CUI_MAX(y0, cly0);
-                x1 = CUI_MIN(x1, clx1); y1 = CUI_MIN(y1, cly1);
-                if (x1 > x0 && y1 > y0) {
-                    uint64_t h = cui__sw_hash_quad(q, ch);
-                    bool forced = false;
-                    if (tex_changed) {
-                        float u0 = CUI_MIN(CUI_MIN(q[0].u, q[1].u), CUI_MIN(q[2].u, q[3].u)) * tw_px;
-                        float u1 = CUI_MAX(CUI_MAX(q[0].u, q[1].u), CUI_MAX(q[2].u, q[3].u)) * tw_px;
-                        float v0 = CUI_MIN(CUI_MIN(q[0].v, q[1].v), CUI_MIN(q[2].v, q[3].v)) * th_px;
-                        float v1 = CUI_MAX(CUI_MAX(q[0].v, q[1].v), CUI_MAX(q[2].v, q[3].v)) * th_px;
-                        forced = u1 >= (float)cx0 - 1 && u0 <= (float)cx1 + 1 && v1 >= (float)cy0 - 1 && v0 <= (float)cy1 + 1;
-                    }
-                    int tx0 = CUI_MAX(0, (int)floorf(x0 - 1) / CUI__SW_TILE), ty0 = CUI_MAX(0, (int)floorf(y0 - 1) / CUI__SW_TILE);
-                    int tx1 = CUI_MIN(tw - 1, (int)ceilf(x1 + 1) / CUI__SW_TILE), ty1 = CUI_MIN(th - 1, (int)ceilf(y1 + 1) / CUI__SW_TILE);
-                    for (int ty = ty0; ty <= ty1; ty++)
-                        for (int tx = tx0; tx <= tx1; tx++) {
-                            tiles[ty * tw + tx] = cui__sw_mix(tiles[ty * tw + tx], h);
-                            if (forced) force[ty * tw + tx] = 1;
-                        }
-                }
-                k += 3;
-                continue;
-            }
-            const cui_vertex *ta = &dd->vertices[ix[0]], *tb = &dd->vertices[ix[1]], *tc = &dd->vertices[ix[2]];
-            float x0 = CUI_MIN(ta->x, CUI_MIN(tb->x, tc->x)), x1 = CUI_MAX(ta->x, CUI_MAX(tb->x, tc->x));
-            float y0 = CUI_MIN(ta->y, CUI_MIN(tb->y, tc->y)), y1 = CUI_MAX(ta->y, CUI_MAX(tb->y, tc->y));
+            bool is_quad = cui__sw_prim_is_quad(cmd, k, ix);
+            float x0, y0, x1, y1;
+            cui__sw_prim_bounds(dd->vertices, ix, is_quad, &x0, &y0, &x1, &y1);
             x0 = CUI_MAX(x0, clx0); y0 = CUI_MAX(y0, cly0);
             x1 = CUI_MIN(x1, clx1); y1 = CUI_MIN(y1, cly1);
-            if (x1 <= x0 || y1 <= y0) continue;
-            uint64_t h = cui__sw_hash_bytes(ta, sizeof *ta, ch);
-            h = cui__sw_hash_bytes(tb, sizeof *tb, h);
-            h = cui__sw_hash_bytes(tc, sizeof *tc, h);
-            bool forced = false;
-            if (tex_changed) {
-                float u0 = CUI_MIN(ta->u, CUI_MIN(tb->u, tc->u)) * tw_px, u1 = CUI_MAX(ta->u, CUI_MAX(tb->u, tc->u)) * tw_px;
-                float v0 = CUI_MIN(ta->v, CUI_MIN(tb->v, tc->v)) * th_px, v1 = CUI_MAX(ta->v, CUI_MAX(tb->v, tc->v)) * th_px;
-                forced = u1 >= (float)cx0 - 1 && u0 <= (float)cx1 + 1 && v1 >= (float)cy0 - 1 && v0 <= (float)cy1 + 1;
-            }
-            int tx0 = CUI_MAX(0, (int)floorf(x0 - 1) / CUI__SW_TILE), ty0 = CUI_MAX(0, (int)floorf(y0 - 1) / CUI__SW_TILE);
-            int tx1 = CUI_MIN(tw - 1, (int)ceilf(x1 + 1) / CUI__SW_TILE), ty1 = CUI_MIN(th - 1, (int)ceilf(y1 + 1) / CUI__SW_TILE);
-            for (int ty = ty0; ty <= ty1; ty++)
-                for (int tx = tx0; tx <= tx1; tx++) {
-                    tiles[ty * tw + tx] = cui__sw_mix(tiles[ty * tw + tx], h);
-                    if (forced) force[ty * tw + tx] = 1;
+            if (x1 > x0 && y1 > y0) {
+                uint64_t h = cui__sw_hash_prim(dd->vertices, ix, is_quad, ch);
+                bool forced = false;
+                if (tex_changed) {
+                    int vc = is_quad ? 4 : 3;
+                    const cui_vertex *v0 = &dd->vertices[ix[0]];
+                    float u0 = v0->u, u1 = v0->u, v0t = v0->v, v1t = v0->v;
+                    for (int vi = 1; vi < vc; vi++) {
+                        const cui_vertex *v = is_quad ? &v0[vi] : &dd->vertices[ix[vi]];
+                        if (v->u < u0) u0 = v->u;
+                        if (v->u > u1) u1 = v->u;
+                        if (v->v < v0t) v0t = v->v;
+                        if (v->v > v1t) v1t = v->v;
+                    }
+                    u0 *= tw_px; u1 *= tw_px; v0t *= th_px; v1t *= th_px;
+                    forced = u1 >= (float)cx0 - 1 && u0 <= (float)cx1 + 1 && v1t >= (float)cy0 - 1 && v0t <= (float)cy1 + 1;
                 }
+                int tx0 = CUI_MAX(0, (int)floorf(x0 - 1) / CUI__SW_TILE), ty0 = CUI_MAX(0, (int)floorf(y0 - 1) / CUI__SW_TILE);
+                int tx1 = CUI_MIN(tw - 1, (int)ceilf(x1 + 1) / CUI__SW_TILE), ty1 = CUI_MIN(th - 1, (int)ceilf(y1 + 1) / CUI__SW_TILE);
+                for (int ty = ty0; ty <= ty1; ty++)
+                    for (int tx = tx0; tx <= tx1; tx++) {
+                        tiles[ty * tw + tx] = cui__sw_mix(tiles[ty * tw + tx], h);
+                        if (forced) force[ty * tw + tx] = 1;
+                    }
+            }
+            if (is_quad) k += 3;
         }
     }
 }
