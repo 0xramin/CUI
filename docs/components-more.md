@@ -260,7 +260,7 @@ The field shows chips (with remove buttons) for up to `max_chips` items and "+N"
 
 Returns true on a frame the selection changes, whether from the list, a chip's remove button or the select all action. `chosen` is your array with one `bool` for each item; the picker reads and writes it and keeps only the search text. The search keeps the items that contain the typed text, ignoring the case of ASCII letters. The field is 300 points wide by default and shrinks in a narrower container.
 
-Keyboard: Enter, Space or Down on the focused field opens the list. Up and Down move the highlight. Enter toggles the highlighted item. Space types a space when the search field has focus and toggles the highlighted item otherwise. Esc closes the list.
+Keyboard: Enter, Space or Down on the focused field opens the list. Up and Down move the highlight. When the filter changes, the list keeps a valid highlight or highlights the first match. Enter toggles the highlighted item. Plain Space types a space when the search field has focus and toggles the highlighted item otherwise. Modified Space remains available to shortcuts in the search field. Esc closes the list.
 
 ### Date range picker
 
