@@ -35,6 +35,8 @@ Draw commands in order. Each command changes at most the scissor and the texture
 
 `scroll_blits` holds optional candidate hints describing vertical scroll areas that moved by whole pixels since the previous frame, valid until the next `cui_begin_frame`. Any renderer may ignore them and draw `commands` normally; an incremental renderer (such as CUI's software renderer, which honors up to 4 non-overlapping hints) must validate a hint before shifting pixels. All coordinates are framebuffer pixels (`[x0, x1)` × `[y0, y1)`), `dy_px` is `new - old` (positive when scrolling down, moving content upward), `scroll_y_px` is the current vertical scroll offset in pixels, and `[cmd_first, cmd_last)` is a half-open range into `commands` (`cmd_last` is one past the last command).
 
+CUI adds a hint only for a vertical scroll area outside any transform and without `fade_edges`, at a whole display scale (1, 2, 3...), when it moved by a whole number of pixels and its rectangle stayed where it was. The software renderer then shifts the rows it drew last frame and paints only the rows that came into view or changed, when the area sits on a plain background and nothing drawn after it covers it; otherwise it repaints as usual. The result is the same pixels as a full repaint.
+
 ## Vertex format (64 bytes)
 
 | Field | Type | Meaning |
