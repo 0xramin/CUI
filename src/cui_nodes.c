@@ -61,6 +61,16 @@ static cui_vec2 cui__nc_screen(const cui__nc_view *v, float x, float y) {
     return s;
 }
 
+/* The view as painted: this frame's canvas rectangle, panned as it was built. The cards are placed
+ * by their offset in the canvas, so when the canvas moved since the last frame the lines, the grid
+ * and the marquee follow them this way rather than last frame's rectangle. */
+static cui__nc_view cui__nc_paint_view(const cui__nc_view *v, cui_rect r) {
+    cui__nc_view p = *v;
+    p.ox = r.x + (v->ox - v->r.x); p.oy = r.y + (v->oy - v->r.y);
+    p.r = r;
+    return p;
+}
+
 /* distance from p to the segment a-b, for picking a line under the pointer */
 static float cui__nc_seg_dist(cui_vec2 p, cui_vec2 a, cui_vec2 b) {
     float vx = b.x - a.x, vy = b.y - a.y, wx = p.x - a.x, wy = p.y - a.y;
@@ -1323,16 +1333,6 @@ static float cui__bd_snap_high(float v, float step, float least) {
     return s >= least ? s : ceilf(least / step) * step;
 }
 
-/* The view as painted: this frame's canvas rectangle, panned as it was built. The cards are placed
- * by their offset in the canvas, so when the board moved since the last frame the lines, the grid
- * and the marquee follow them this way rather than last frame's rectangle. */
-static cui__nc_view cui__bd_paint_view(const cui__nc_view *v, cui_rect r) {
-    cui__nc_view p = *v;
-    p.ox = r.x + (v->ox - v->r.x); p.oy = r.y + (v->oy - v->r.y);
-    p.r = r;
-    return p;
-}
-
 /* where the ray from the centre c along (dx, dy) leaves the rectangle r */
 static cui_vec2 cui__bd_exit(cui_rect r, cui_vec2 c, float dx, float dy) {
     float tx = dx != 0 ? r.w * 0.5f / fabsf(dx) : 1e9f, ty = dy != 0 ? r.h * 0.5f / fabsf(dy) : 1e9f;
@@ -1642,7 +1642,7 @@ static void cui__paint_bd_canvas(cui_ctx *ui, cui_node *n, void *data) {
     cui__bd_build *b = data;
     cui__bd_state *st = b->st;
     cui_rect r = n->rect;
-    cui__nc_view pv = cui__bd_paint_view(&b->v, r);
+    cui__nc_view pv = cui__nc_paint_view(&b->v, r);
     if (!b->disabled) cui__nc_paint_wheel_hit(ui, cui__bd_scroll_id(b->id), r);
     cui_push_clip(ui, cui__rect_inset(r, 1));   /* the node's own clip starts after this paint */
     if (b->grid) cui__nc_paint_grid(ui, &pv, r);
@@ -1669,7 +1669,7 @@ static void cui__paint_bd_overlay(cui_ctx *ui, cui_node *n, void *data) {
     cui__bd_build *b = data;
     cui__bd_state *st = b->st;
     cui_rect r = ui->nodes[b->canvas].rect;
-    cui__nc_view pv = cui__bd_paint_view(&b->v, r);
+    cui__nc_view pv = cui__nc_paint_view(&b->v, r);
     cui_color acc = cui__emphasis(ui);
     if (st->mode == BD_MARQUEE) cui__nc_paint_marquee(ui, &pv, st->mq_x0, st->mq_y0, st->mq_x1, st->mq_y1, acc);
     if (st->mode == BD_LINK) cui__bd_paint_pull(ui, b, &pv, acc);
