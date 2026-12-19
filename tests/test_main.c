@@ -5520,6 +5520,11 @@ static void build_dialog_dragged(cui_ctx *ui, void *u) {
             static int tab = 1;
             cui_tab_bar(ui, "tabs", tabs, 3, &tab);
         }
+        if (d->what == 2) {
+            static const cui_plan_step steps[] = { { "Read the code", "12 files", CUI_TASK_DONE }, { "Write the fix", NULL, CUI_TASK_DONE },
+                                                   { "Run the tests", NULL, CUI_TASK_PENDING } };
+            cui_agent_plan(ui, "plan", steps, 3);
+        }
     }
 }
 
@@ -5528,7 +5533,7 @@ static void build_dialog_dragged(cui_ctx *ui, void *u) {
  * drawn once the dialog rests there. */
 static void test_dialog_dragged_paint(void) {
     printf("dialog: what is painted in a dragged dialog keeps up with it\n");
-    static const char *names[] = { "node editor", "tab bar" };
+    static const char *names[] = { "node editor", "tab bar", "agent plan" };
     for (int what = 0; what < (int)(sizeof names / sizeof names[0]); what++) {
         cui_ctx *ui = new_ctx();
         cui_set_viewport(ui, 900, 640, 1);
