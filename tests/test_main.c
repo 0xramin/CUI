@@ -14219,9 +14219,6 @@ static void inc_update(void *u, cui_texture t, int x, int y, int w, int h, const
 static void inc_destroy(void *u, cui_texture t) {
     (void)u;
     cui_renderer_iface a = cui_sw_iface(inc_a), b = cui_sw_iface(inc_b);
-    test_stepper_width_isolation();
-    test_pagination_unnamed_width();
-    test_navigation_focus_visible();
     a.texture_destroy(a.user, t);
     b.texture_destroy(b.user, t);
 }
@@ -14281,12 +14278,6 @@ static void test_sw_incremental(void) {
     free(A); free(B);
 }
 
-static void sb_destroy(void *u, cui_texture t) {
-    (void)u;
-    cui_renderer_iface a = cui_sw_iface(inc_a), b = cui_sw_iface(inc_b);
-    a.texture_destroy(a.user, t);
-    b.texture_destroy(b.user, t);
-}
 typedef struct { int kind; int frame; bool hl; float clip_w; } sb_ctx;
 static void build_sb(cui_ctx *ui, void *u) {
     sb_ctx *s = u;
@@ -14342,7 +14333,7 @@ static void test_sw_scroll_blit(void) {
             cui_sw_set_threads(inc_a, 1);
             cui_sw_set_threads(inc_b, 1);
             cui_sw_set_incremental(inc_a, true);
-            cui_renderer_iface r = { NULL, inc_create, inc_update, sb_destroy };
+            cui_renderer_iface r = { NULL, inc_create, inc_update, inc_destroy };
             cui_ctx *ui = cui_create(&(cui_ctx_desc){ .renderer = r, .theme = CUI_THEME_LIGHT });
             cui_set_viewport(ui, (float)W_log, (float)H_log, sc);
             sb_ctx s = { kind, 0, false, 80.0f };
@@ -15203,6 +15194,9 @@ int main(void) {
     test_tabs_badges_and_size();
     test_tabs_badge_squeezed();
     test_tab_step();
+    test_stepper_width_isolation();
+    test_pagination_unnamed_width();
+    test_navigation_focus_visible();
     test_ai();
     test_system_cjk_fallback();
     test_text_capacity();
