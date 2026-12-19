@@ -14315,7 +14315,7 @@ static void build_sb(cui_ctx *ui, void *u) {
                         }
                         if (s->kind == 2 && (i % 4) == 1) {
                             cui_box(ui, .width = CUI_PX(s->clip_w), .height = CUI_PX(20), .clip = true) {
-                                cui_label(ui, "WWWWWWWWWWWWWWWWWWWW");
+                                cui_box(ui, .width = CUI_PX(300)) { cui_label(ui, "WWWWWWWWWWWWWWWWWWWW"); }
                             }
                         }
                     }
@@ -14328,6 +14328,7 @@ static void build_sb(cui_ctx *ui, void *u) {
 static void test_sw_scroll_blit(void) {
     printf("software renderer: scroll-blit matches full repaint across scales and content changes\n");
     static const float scales[] = { 1.0f, 2.0f };
+    static const unsigned char marker[4] = { 1, 2, 3, 4 };
     int W_log = 400, H_log = 300;
     for (int si = 0; si < 2; si++) {
         float sc = scales[si];
@@ -14346,14 +14347,18 @@ static void test_sw_scroll_blit(void) {
             cui_set_viewport(ui, (float)W_log, (float)H_log, sc);
             sb_ctx s = { kind, 0, false, 80.0f };
             cui_input_mouse_move(ui, 200.0f, 150.0f);
-            int mismatches = 0, consec_hints = 0, prev_hinted = 0, any_hints = 0;
+            int mismatches = 0, consec_hints = 0, prev_hinted = 0, any_hints = 0, moved = 0;
             bool trailing_empty = false;
-            for (int f = 0; f < 120; f++) {
+            for (int f = 0; f < 144; f++) {
                 s.frame = f;
-                if (kind != 4 && f >= 4 && (f % 8) < 2)
-                    cui_input_scroll(ui, 0, (f % 32) < 20 ? -2.0f : 1.5f);
-                if (kind == 1 && (f % 5) == 0) s.hl = !s.hl;
-                if (kind == 2) s.clip_w = 70.0f + (float)(f % 7) * 6.5f;
+                /* wheel bursts with pauses, so frames without a hint come between frames with one */
+                if (kind != 4 && f >= 4 && (f % 24) < 3)
+                    cui_input_scroll(ui, 0, (f % 72) < 48 ? -2.0f : 1.5f);
+                /* the highlight also changes in frames without a hint: a cache older than the last
+                 * frame would hold the rows as they were before */
+                if (kind == 1 && ((f % 5) == 0 || !prev_hinted)) s.hl = !s.hl;
+                /* the clip changes by less than a glyph, so only the clip tells the frames apart */
+                if (kind == 2) s.clip_w = 70.0f + (float)((f * 7) % 13) * 1.3f;
                 cui_begin_frame(ui, 1.0f / 60.0f);
                 build_sb(ui, &s);
                 cui_end_frame(ui);
@@ -14364,13 +14369,28 @@ static void test_sw_scroll_blit(void) {
                 any_hints += hinted;
                 if (hinted && prev_hinted) consec_hints++;
                 prev_hinted = hinted;
+                /* a marker pixel in the middle of the scrolled rows is moved by a blit, and painted over
+                 * by a repaint: it shows that the fast path ran */
+                size_t mark = 0;
+                bool marked = false;
+                if (hinted) {
+                    const cui_scroll_blit *sb = &dd->scroll_blits[0];
+                    int mx = sb->x0 + 24, my = (sb->y0 + sb->y1) / 2, from = my + sb->dy_px;
+                    if (from >= sb->y0 && from < sb->y1) {
+                        mark = ((size_t)my * W + mx) * 4;
+                        memcpy(A + ((size_t)from * W + mx) * 4, marker, 4);
+                        marked = true;
+                    }
+                }
                 cui_sw_render(inc_a, dd, A, W, H, W * 4, CUI_SW_RGBA);
                 cui_sw_render(inc_b, dd, B, W, H, W * 4, CUI_SW_RGBA);
+                if (marked && memcmp(A + mark, marker, 4) == 0) { moved++; memcpy(A + mark, B + mark, 4); }
                 if (memcmp(A, B, (size_t)W * H * 4) != 0) mismatches++;
             }
             CHECK(mismatches == 0);
             CHECK(!trailing_empty);
             if (kind == 0) CHECK(consec_hints > 0);
+            if (kind <= 2) CHECK(moved > 0);
             if (kind == 4 || kind == 5) CHECK(any_hints == 0);
             cui_destroy(ui);
             cui_sw_destroy(inc_a); cui_sw_destroy(inc_b);
