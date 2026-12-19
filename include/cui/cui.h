@@ -4088,8 +4088,8 @@ typedef struct cui_flame_result {
     bool view_changed;         /* *view changed (zoom, pan, fit, animation) */
     int hovered;               /* span under the pointer, or -1 */
     int zoomed;                /* span zoomed to this frame (double-click, Enter), or -1 */
-    bool has_hover_time;       /* true while the pointer is over the plot (not panning) */
-    double hover_time;         /* time in seconds under the pointer when `has_hover_time` is true; 0 otherwise */
+    bool has_hover_time;       /* the pointer is over the graph, ruler included, and not panning: */
+    double hover_time;         /* the time under it, in span time like `view.start`; 0 otherwise */
 } cui_flame_result;
 /* selected: index into spans, -1 for none (may be NULL). */
 CUI_API cui_flame_result cui_flame_graph_ex(cui_ctx *ui, const char *id, const cui_flame_span *spans, int count,
@@ -4815,8 +4815,8 @@ typedef struct cui_trace_result {
     int hovered;               /* span under the pointer, or -1 */
     int hovered_link;          /* link under the pointer (when no span is), or -1 */
     int hovered_track;         /* lane under the pointer (gutter or plot), or -1 */
-    bool has_hover_time;       /* true while the pointer is over the plot (not the gutter, and not panning) */
-    double hover_time;         /* time in seconds under the pointer when `has_hover_time` is true; 0 otherwise */
+    bool has_hover_time;       /* the pointer is over the rows, markers or ruler (not the lane names) and not panning: */
+    double hover_time;         /* the time under it, in span time like `view.start`; 0 otherwise */
 } cui_trace_result;
 CUI_API cui_trace_result cui_trace_view_ex(cui_ctx *ui, const char *id, cui_trace_track *tracks, int track_count,
                                            const cui_trace_span *spans, int span_count, cui_trace_view *view, int *selected, const cui_trace_opts *opts);
