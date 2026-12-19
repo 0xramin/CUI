@@ -4372,6 +4372,24 @@ static void body_graph(cui_ctx *ui) {
     }
 }
 
+/* edges that carry their own weight, pattern, tone and label */
+SCENE(graph_edges) {
+    static const cui_graph_node nodes[] = {
+        { "web", "frontend", CUI_TONE_VIOLET }, { "api", "gateway", CUI_TONE_INFO }, { "auth", "sessions", CUI_TONE_INFO },
+        { "orders", "service", CUI_TONE_INFO }, { "postgres", "primary", CUI_TONE_TEAL }, { "redis", "cache", CUI_TONE_TEAL },
+        { "billing", "service", CUI_TONE_WARNING },
+    };
+    static const cui_graph_edge edges[] = {
+        { 0, 1, 3.0f, "1.2k/s" }, { 1, 2, 0, "token" }, { 1, 3, 2.0f, "320/s" },
+        { 2, 5, 0, NULL, CUI_GRAPH_EDGE_DOTTED }, { 3, 4, 2.0f, NULL }, { 3, 5, 0, "inferred", CUI_GRAPH_EDGE_DASHED },
+        { 3, 6, 0, "timeouts", CUI_GRAPH_EDGE_SOLID, CUI_TONE_DANGER }, { 6, 4, 0, "retry", CUI_GRAPH_EDGE_DASHED, CUI_TONE_WARNING },
+    };
+    static int selected = -1;
+    cui_column(ui, .gap = 10, .width = CUI_FILL, .max_width = 1000) {
+        cui_graph_view(ui, "deps", nodes, 7, edges, 8, .selected = &selected, .height = 260);
+    }
+}
+
 static const cui_net_request wf_reqs[] = {
     { "https://shop.example.com/", "GET", 200, "document", 18400, 0.000, { 0.002, 0.018, 0.024, 0.031, 0.142, 0.012 } },
     { "https://shop.example.com/assets/app.css", "GET", 200, "stylesheet", 42100, 0.232, { 0.004, 0, 0, 0, 0.061, 0.022 } },
@@ -4920,7 +4938,7 @@ int main(int argc, char **argv) {
         { "flame-graph", scene_flame, 1000, 300, true },
         { "span-palette", scene_span_palette, 720, 242, true },
         { "regex-tester", scene_dev2_regex, 760, 330, true }, { "test-explorer", scene_dev2_tests, 800, 560, true }, { "stack-trace", scene_dev2_stack, 800, 400, true }, { "request-bar", scene_dev2_request, 800, 270, true }, { "uptime", scene_dev2_uptime, 900, 380, true }, { "time-histogram", scene_dev2_histogram, 940, 250, true }, { "coverage", scene_dev2_coverage, 860, 430, true }, { "blame", scene_dev2_blame, 940, 380, true }, { "feature-flags", scene_dev2_flags, 900, 320, true }, { "api-explorer", scene_dev2_api, 860, 510, true },
-        { "kv-editor", scene_dev_kv, 720, 300, true }, { "problems", scene_dev_problems, 800, 410, true }, { "pipeline", scene_dev_pipeline, 960, 240, true }, { "query-builder", scene_dev_query, 760, 330, true }, { "schedule-picker", scene_dev_schedule, 600, 270, true }, { "keymap", scene_dev_keymap, 960, 420, true }, { "commit-graph", scene_dev_commits, 960, 380, true }, { "graph-view", scene_dev_graph, 1000, 400, true }, { "waterfall", scene_dev_waterfall, 1000, 420, true }, { "trace-view", scene_dev_trace, 1000, 380, true }, { "trace-clock", scene_trace_clock, 1000, 210, true },
+        { "kv-editor", scene_dev_kv, 720, 300, true }, { "problems", scene_dev_problems, 800, 410, true }, { "pipeline", scene_dev_pipeline, 960, 240, true }, { "query-builder", scene_dev_query, 760, 330, true }, { "schedule-picker", scene_dev_schedule, 600, 270, true }, { "keymap", scene_dev_keymap, 960, 420, true }, { "commit-graph", scene_dev_commits, 960, 380, true }, { "graph-view", scene_dev_graph, 1000, 400, true }, { "graph-edges", scene_graph_edges, 1000, 320, true }, { "waterfall", scene_dev_waterfall, 1000, 420, true }, { "trace-view", scene_dev_trace, 1000, 380, true }, { "trace-clock", scene_trace_clock, 1000, 210, true },
         { "heatmap", scene_heatmap, 900, 330, true }, { "calendar-heatmap", scene_calendar_heatmap, 880, 220, true },
         { "treemap-radar", scene_treemap_radar, 1000, 370, true }, { "funnel-split", scene_funnel_split, 1000, 330, true },
         { "month-calendar", scene_month_calendar, 880, 720, true }, { "file-browser", scene_file_browser, 900, 460, true }, { "image-viewer", scene_image_viewer, 900, 380, true }, { "tour", scene_tour, 820, 420, true }, { "gauges", scene_gauges, 760, 250, true }, { "candlestick", scene_candlestick, 860, 400, true }, { "sankey", scene_sankey, 900, 360, true }, { "bar-list-rings", scene_bar_list_rings, 860, 260, true },

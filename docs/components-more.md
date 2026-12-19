@@ -1332,7 +1332,19 @@ static const cui_graph_edge edges[] = { { 0, 1 }, { 1, 2 } };
 cui_graph_view(ui, "deps", nodes, 3, edges, 2, .selected = &selected, .height = 340);
 ```
 
-Each edge points into a later layer. A cycle is broken for the layout but still drawn. An edge that skips layers is routed between the nodes, not through them, and the order within each layer is chosen to cross fewer edges. Hovering or selecting a node lights up what it depends on and what depends on it, and dims the rest. The wheel zooms around the pointer, including when the graph is inside a zoomed node editor card. Dragging pans, a click selects, and a double click activates. With the graph focused, the arrows move along edges or to the neighbour in the same layer, + and - zoom, F fits, and Esc clears. `top_down` stacks the layers instead of placing them side by side. The layout runs once when the graph changes: 400 nodes with 900 edges take about 20 ms. Each `cui_graph_edge` also accepts optional visual fields that paint without triggering a relayout: `weight` scales the stroke width (default 0: `1.0`, positive values clamped to `0.5..4.0`), `style` draws the edge `CUI_GRAPH_EDGE_SOLID` (default), `CUI_GRAPH_EDGE_DASHED`, or `CUI_GRAPH_EDGE_DOTTED`, `tone` tints the edge (default `CUI_TONE_NEUTRAL` uses the theme border/emphasis color), and `label` draws a short pill at the edge's midpoint. `plain` leaves out the graph's background, border and rounded corners, so it sits on whatever you draw behind it; panning, zooming and the focus ring stay.
+Each edge points into a later layer. A cycle is broken for the layout but still drawn. An edge that skips layers is routed between the nodes, not through them, and the order within each layer is chosen to cross fewer edges. Hovering or selecting a node lights up what it depends on and what depends on it, and dims the rest. The wheel zooms around the pointer, including when the graph is inside a zoomed node editor card. Dragging pans, a click selects, and a double click activates. With the graph focused, the arrows move along edges or to the neighbour in the same layer, + and - zoom, F fits, and Esc clears. `top_down` stacks the layers instead of placing them side by side. The layout runs once when the graph changes: 400 nodes with 900 edges take about 20 ms. `plain` leaves out the graph's background, border and rounded corners, so it sits on whatever you draw behind it; panning, zooming and the focus ring stay.
+
+An edge can also carry its own look. `weight` scales its line (0 means 1; other values are kept between 0.5 and 4, and a heavier edge gets a larger arrowhead), `style` makes it `CUI_GRAPH_EDGE_DASHED` or `CUI_GRAPH_EDGE_DOTTED`, `tone` colors it, and `label` puts a short text in a pill halfway along it, cut with an ellipsis past about 96 points. Changing these doesn't lay the graph out again or move the view, so a label can show a live count. The first label is the exception: with labels the layers stand further apart, so each label leaves its line in sight. `{ 0, 1 }` is still a plain edge.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/components/graph-edges-dark.png"><img src="images/components/graph-edges.png" alt="Dependency graph whose edges have weights, dashed and dotted lines, tones and labels"></picture>
+
+```c
+static const cui_graph_edge edges[] = {
+    { .from = 0, .to = 1, .weight = 3, .label = "1.2k/s" },
+    { .from = 1, .to = 2, .style = CUI_GRAPH_EDGE_DASHED, .label = "inferred" },
+    { .from = 1, .to = 3, .tone = CUI_TONE_DANGER, .label = "timeouts" },
+};
+```
 
 ### Network waterfall
 
