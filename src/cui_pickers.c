@@ -200,7 +200,10 @@ bool cui_multi_select_ex(cui_ctx *ui, const char *id_str, const char *const *ite
         memset(&co, 0, sizeof co);
         co.size = CUI_SIZE_SM; co.variant = CUI_BUTTON_GHOST;
         bool all = n_sel == count;
-        if (cui_button_ex(ui, all ? "Clear##ms" : "Select all##ms", &co)) {
+        /* Fading controls still draw even when the disabled stack cannot hold the exit scope. */
+        bool interactive = p && p->open && !cui_is_disabled(ui);
+        bool header_click = cui_button_ex(ui, all ? "Clear##ms" : "Select all##ms", &co);
+        if (header_click && interactive) {
             for (int k = 0; k < count; k++) selected[k] = !all;
             changed = true;
         }
@@ -217,9 +220,8 @@ bool cui_multi_select_ex(cui_ctx *ui, const char *id_str, const char *const *ite
         for (int k = 0; k < count; k++) {
             if (o->searchable && !cui__contains_nocase(items[k], st->query)) continue;
             cui_push_id_int(ui, k);
-            /* Draw fading rows even when the disabled stack has no room for the exit scope. */
             bool toggle = cui__check_item(ui, items[k], o->icons ? o->icons[k] : NULL, selected[k], index, nav);
-            if (toggle && p && p->open && !cui_is_disabled(ui)) {
+            if (toggle && interactive) {
                 selected[k] = !selected[k];
                 changed = true;
             }

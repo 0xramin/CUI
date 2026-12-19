@@ -2659,7 +2659,6 @@ static void open_picker_keys(cui_ctx *ui, build_fn build, picker_keys *s, cui_ke
     CHECK(cui_focused_id(ui) == s->anchor);
     key(ui, build, s, opener, 0);
     run(ui, build, s, 30);
-    key(ui, build, s, CUI_KEY_DOWN, 0);
 }
 
 /** Space still toggles without a search field. Escape leaves fading rows inert. */
@@ -2667,6 +2666,7 @@ static void test_multi_closing_keys(cui_key activation, int depth) {
     cui_ctx *ui = new_ctx();
     picker_keys s = { .depth = depth };
     open_picker_keys(ui, build_multi_keys, &s, CUI_KEY_SPACE);
+    key(ui, build_multi_keys, &s, CUI_KEY_DOWN, 0);
     key(ui, build_multi_keys, &s, CUI_KEY_SPACE, 0);
     CHECK(s.changed && s.selected[0]);
     key(ui, build_multi_keys, &s, CUI_KEY_ESCAPE, 0);
@@ -2676,11 +2676,31 @@ static void test_multi_closing_keys(cui_key activation, int depth) {
     cui_destroy(ui);
 }
 
+/** Shift+Tab from the trigger reaches the last focusable control, past any chip buttons. */
+static void test_multi_header_keys(cui_key activation, bool all, bool dismiss) {
+    cui_ctx *ui = new_ctx();
+    picker_keys s = { .selected = { all, all }, .depth = 31 };
+    open_picker_keys(ui, build_multi_keys, &s, CUI_KEY_ENTER);
+    key(ui, build_multi_keys, &s, CUI_KEY_TAB, CUI_MOD_SHIFT);
+    cui_id header = cui_focused_id(ui);
+    CHECK(header && header != s.anchor);
+    if (dismiss) key(ui, build_multi_keys, &s, CUI_KEY_ESCAPE, 0);
+    CHECK(!s.changed && s.selected[0] == all && s.selected[1] == all);
+    key(ui, build_multi_keys, &s, activation, 0);
+    if (dismiss) {
+        CHECK(!s.changed && s.selected[0] == all && s.selected[1] == all);
+    } else {
+        CHECK(s.changed && s.selected[0] != all && s.selected[1] != all);
+    }
+    cui_destroy(ui);
+}
+
 /** A disabled list keeps its selection even when the highlighted row is still visible. */
 static void test_multi_disabled_keys(void) {
     cui_ctx *ui = new_ctx();
     picker_keys s = { 0 };
     open_picker_keys(ui, build_multi_keys, &s, CUI_KEY_ENTER);
+    key(ui, build_multi_keys, &s, CUI_KEY_DOWN, 0);
     s.disabled = true;
     key(ui, build_multi_keys, &s, CUI_KEY_ENTER, 0);
     CHECK(!s.changed && !s.selected[0]);
@@ -2692,6 +2712,7 @@ static void test_model_keys(bool dismiss, bool disable, int depth) {
     cui_ctx *ui = new_ctx();
     picker_keys s = { .model = 1, .depth = depth };
     open_picker_keys(ui, build_model_keys, &s, CUI_KEY_SPACE);
+    key(ui, build_model_keys, &s, CUI_KEY_DOWN, 0);
     if (dismiss) {
         key(ui, build_model_keys, &s, CUI_KEY_ESCAPE, 0);
         cui_focus_id(ui, 0);
@@ -14456,6 +14477,12 @@ int main(void) {
     test_swipe();
     test_scroll_swipe();
     test_multi_disabled_keys();
+    for (int all = 0; all < 2; ++all) {
+        test_multi_header_keys(CUI_KEY_ENTER, all, false);
+        test_multi_header_keys(CUI_KEY_SPACE, all, false);
+        test_multi_header_keys(CUI_KEY_ENTER, all, true);
+        test_multi_header_keys(CUI_KEY_SPACE, all, true);
+    }
     /* The fixture adds one scope. At 32 the exit animation cannot push another. */
     for (int depth = 0; depth <= 31; depth += 31) {
         test_multi_closing_keys(CUI_KEY_ENTER, depth);
