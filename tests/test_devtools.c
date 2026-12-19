@@ -813,22 +813,48 @@ static void test_graph_edge_options(void) {
     CHECK(memcmp(px_a, px_b, (size_t)H * STRIDE) == 0);
     cui_destroy(ui_a); cui_destroy(ui_b);
 
-    /* Visual-only edge changes preserve zoom/pan (key ignores visual fields and pointer addresses) */
-    c.edges = def_edges; c.e = 3;
+    /* Visual-only edge changes keep the zoom and pan: the key leaves out weights, styles, tones,
+     * the label text and where it is stored */
+    char lbl_buf[16] = "v1", lbl_same[16] = "v1";
+    cui_graph_edge dyn_e[] = { { 0, 1, 0, lbl_buf, CUI_GRAPH_EDGE_SOLID, CUI_TONE_NEUTRAL }, { 1, 2 }, { 0, 2 } };
+    cui_graph_edge dyn_same[] = { { 0, 1, 0, lbl_same, CUI_GRAPH_EDGE_SOLID, CUI_TONE_NEUTRAL }, { 1, 2 }, { 0, 2 } };
+    c.edges = dyn_e; c.e = 3;
     run(ui, build_gv, &c, 4);
     cui_rect r = cui_get_rect(ui, cui_make_id(ui, "deps"));
     move(ui, build_gv, &c, r.x + r.w * 0.5f, r.y + r.h * 0.5f);
     cui_input_scroll(ui, 0, 4);   /* zoom in */
     run(ui, build_gv, &c, 2);
     cui_sw_render(g_sw, cui_get_draw_data(ui), px_a, W, H, STRIDE, CUI_SW_RGBA);
-    char lbl_buf[16] = "v1";
-    cui_graph_edge dyn_e[] = { { 0, 1, 0, lbl_buf, CUI_GRAPH_EDGE_SOLID, CUI_TONE_NEUTRAL }, { 1, 2 }, { 0, 2 } };
-    c.edges = dyn_e;
+    strcpy(lbl_buf, "v2 longer");
+    dyn_e[0].weight = 3; dyn_e[0].style = CUI_GRAPH_EDGE_DOTTED; dyn_e[0].tone = CUI_TONE_DANGER;
     run(ui, build_gv, &c, 2);
-    c.edges = def_edges;   /* back to default visuals: zoomed camera must still match px_a, not refit */
+    c.edges = dyn_same;   /* the first look again, from another buffer: the zoomed view must still match px_a, not refit */
     run(ui, build_gv, &c, 2);
     cui_sw_render(g_sw, cui_get_draw_data(ui), px_b, W, H, STRIDE, CUI_SW_RGBA);
     CHECK(memcmp(px_a, px_b, (size_t)H * STRIDE) == 0);
+
+    /* The first label lays the graph out again with the layers further apart, so a label leaves
+     * its edge in sight: at zoom 1 the leftmost and rightmost nodes are two label gaps further apart */
+    {
+        cui_ctx *uw = new_ctx(900, 400);
+        gv_ctx cw;
+        float span[2];
+        for (int pass = 0; pass < 2; pass++) {
+            memset(&cw, 0, sizeof cw);
+            cw.nodes = nodes; cw.n = 3; cw.edges = pass ? lbl_direct : def_edges; cw.e = 3; cw.sel = -1; cw.activated = -1;
+            run(uw, build_gv, &cw, 4);
+            cui_rect wr = cui_get_rect(uw, cui_make_id(uw, "deps"));
+            float first = -1, last = -1;
+            for (float x = wr.x + 2; x < wr.x + wr.w - 2; x += 2) {
+                move(uw, build_gv, &cw, x, wr.y + wr.h * 0.5f);
+                if (cw.r.hovered == 0 && first < 0) first = x;
+                if (cw.r.hovered == 2) last = x;
+            }
+            span[pass] = first >= 0 && last >= 0 ? last - first : -1;
+        }
+        CHECK(span[0] > 0 && fabsf(span[1] - span[0] - 128) < 4);
+        cui_destroy(uw);
+    }
 
     free(px_def); free(px_a); free(px_b);
     cui_destroy(ui);

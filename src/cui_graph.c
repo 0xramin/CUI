@@ -276,6 +276,8 @@ cui_commit_graph_result cui_commit_graph_ex(cui_ctx *ui, const char *id_str, con
 #define CUI__GV_NODE_H 34.0f
 #define CUI__GV_DETAIL 14.0f       /* extra height for a detail line */
 #define CUI__GV_DRAG   3.0f
+#define CUI__GV_LABEL_GAP 64.0f    /* added between layers when an edge has a label, so the label leaves its edge in sight */
+#define CUI__GV_LABEL_W   96.0f    /* an edge label's longest text before the ellipsis */
 
 typedef struct { float x, y, w, h; int layer; } cui__gv_box;
 
@@ -303,10 +305,17 @@ static void cui__gv_free(cui_ctx *ui, cui__gv_state *s) {
 }
 static void cui__gv_dtor(cui_ctx *ui, void *data) { cui__gv_free(ui, (cui__gv_state *)data); }
 
-static uint32_t cui__gv_key(const cui_graph_node *nodes, int n, const cui_graph_edge *edges, int e, bool top_down) {
+/* whether an edge has a label: the layers then stand further apart */
+static bool cui__gv_labelled(const cui_graph_edge *edges, int e) {
+    for (int i = 0; edges && i < e; i++) if (edges[i].label && edges[i].label[0]) return true;
+    return false;
+}
+
+static uint32_t cui__gv_key(const cui_graph_node *nodes, int n, const cui_graph_edge *edges, int e, bool top_down, bool labels) {
     uint32_t h = cui__hash(&n, sizeof n, 0x6A9Fu);
     h = cui__hash(&e, sizeof e, h);
     h = cui__hash(&top_down, sizeof top_down, h);
+    if (labels) h = cui__hash(&labels, sizeof labels, h);
     for (int i = 0; i < n; i++) {
         h = cui__hash_str(nodes[i].label ? nodes[i].label : "", h);
         h = cui__hash_str(nodes[i].detail ? nodes[i].detail : "", h);
@@ -322,7 +331,7 @@ static uint32_t cui__gv_key(const cui_graph_node *nodes, int n, const cui_graph_
  * first walk) are left out of this. An edge that skips layers gets a waypoint in each layer it
  * crosses, so it is routed between the nodes instead of through them. Then each layer is ordered
  * by where its neighbours sit, a few sweeps, to cross fewer edges. Runs once per change. */
-static void cui__gv_layout(cui_ctx *ui, cui__gv_state *s, const cui_graph_node *nodes, int n, const cui_graph_edge *edges, int ne, bool top_down) {
+static void cui__gv_layout(cui_ctx *ui, cui__gv_state *s, const cui_graph_node *nodes, int n, const cui_graph_edge *edges, int ne, bool top_down, bool labels) {
     cui__gv_free(ui, s);
     s->n = s->nv = s->ne = 0;
     s->gw = s->gh = 0;
@@ -442,7 +451,7 @@ static void cui__gv_layout(cui_ctx *ui, cui__gv_state *s, const cui_graph_node *
     }
     float longest = 0, at = 0;
     for (int L = 0; L < layers; L++) { lsize[L] -= CUI__GV_GAP_Y; longest = CUI_MAX(longest, lsize[L]); }
-    for (int L = 0; L < layers; L++) { lpos[L] = at; at += lthick[L] + CUI__GV_GAP_X * (top_down ? 0.6f : 1.0f); }
+    for (int L = 0; L < layers; L++) { lpos[L] = at; at += lthick[L] + (CUI__GV_GAP_X + (labels ? CUI__GV_LABEL_GAP : 0)) * (top_down ? 0.6f : 1.0f); }
     for (int L = 0; L < layers; L++) {
         int c = 0;
         for (int v = 0; v < nv; v++) if (s->box[v].layer == L) order[c++] = v;
@@ -569,7 +578,7 @@ static void cui__paint_graph_view(cui_ctx *ui, cui_node *n, void *data) {
             bool lit = any_lit && ((p->lit[a] == 1 && p->lit[b]) || (p->lit[b] == 1 && p->lit[a]));
             if (lit != (pass == 1)) continue;
             float tw = cui__text_width(ui, CUI_FONT_MEDIUM, fx, p->elabel[k], -1, false);
-            float lw = CUI_MIN(140.0f * z, tw);
+            float lw = CUI_MIN(CUI__GV_LABEL_W * z, tw);
             float pw = lw + 2 * pad;
             cui_rect pill = { mids[k].x - pw * 0.5f, mids[k].y - ph * 0.5f, pw, ph };
             if (pill.x > r.x + r.w || pill.y > r.y + r.h || pill.x + pill.w < r.x || pill.y + pill.h < r.y) continue;
@@ -680,8 +689,9 @@ cui_graph_result cui_graph_view_ex(cui_ctx *ui, const char *id_str, const cui_gr
     if (!s->init) { s->init = true; s->own_sel = -1; s->zoom = 1; s->fit = true; }
     int *sel = o->selected ? o->selected : &s->own_sel;
     if (*sel >= node_count) *sel = -1;
-    uint32_t key = cui__gv_key(nodes, node_count, edges, edge_count, o->top_down);
-    if (key != s->key || s->n != node_count) { cui__gv_layout(ui, s, nodes, node_count, edges, edge_count, o->top_down); s->key = key; s->fit = true; }
+    bool labels = cui__gv_labelled(edges, edge_count);
+    uint32_t key = cui__gv_key(nodes, node_count, edges, edge_count, o->top_down, labels);
+    if (key != s->key || s->n != node_count) { cui__gv_layout(ui, s, nodes, node_count, edges, edge_count, o->top_down, labels); s->key = key; s->fit = true; }
     bool has_rect = cui__has_prev_rect(ui, id);
     cui_rect R = cui__prev_rect(ui, id);
     if (s->fit && has_rect && R.w > 0) { cui__gv_fit(s, R); s->fit = false; }
