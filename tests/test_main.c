@@ -5515,6 +5515,11 @@ static void build_dialog_dragged(cui_ctx *ui, void *u) {
             cui_node_link(ui, 100, 11, 21);
             cui_node_editor_end(ui);
         }
+        if (d->what == 1) {
+            static const cui_tab_bar_item tabs[] = { { CUI_ICON_HOUSE, "Home", 0 }, { CUI_ICON_SEARCH, "Search", 0 }, { CUI_ICON_INBOX, "Inbox", 2 } };
+            static int tab = 1;
+            cui_tab_bar(ui, "tabs", tabs, 3, &tab);
+        }
     }
 }
 
@@ -5523,7 +5528,7 @@ static void build_dialog_dragged(cui_ctx *ui, void *u) {
  * drawn once the dialog rests there. */
 static void test_dialog_dragged_paint(void) {
     printf("dialog: what is painted in a dragged dialog keeps up with it\n");
-    static const char *names[] = { "node editor" };
+    static const char *names[] = { "node editor", "tab bar" };
     for (int what = 0; what < (int)(sizeof names / sizeof names[0]); what++) {
         cui_ctx *ui = new_ctx();
         cui_set_viewport(ui, 900, 640, 1);
