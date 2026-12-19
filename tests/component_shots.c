@@ -141,6 +141,17 @@ SCENE(tabs) {
         cui_tabs(ui, "pill", t2, 3, &k, .variant = CUI_TABS_PILL, .icons = ic);
     }
 }
+SCENE(tabs_badges) {
+    static int pr = 0, k = 1;
+    const char *t[] = { "Conversation", "Commits", "Checks", "Files changed" };
+    const char *b[] = { "12", "3", NULL, "8" };
+    cui_column(ui, UPTO(520), .gap = 20) {
+        cui_tabs(ui, "pr", t, 4, &pr, .badges = b);
+        const char *t2[] = { "Open", "Closed", "All" };
+        const char *b2[] = { "24", "1,208", NULL };
+        cui_tabs(ui, "issues", t2, 3, &k, .variant = CUI_TABS_PILL, .badges = b2, .size = CUI_SIZE_SM);
+    }
+}
 SCENE(navigation) {
     cui_column(ui, .gap = 18, .width = CUI_FILL) {
         const char *c[] = { "Home", "Projects", "CUI" };
@@ -4842,7 +4853,7 @@ int main(int argc, char **argv) {
         { "toggles", scene_toggles, 680, 150, true }, { "slider", scene_slider, 480, 170, true },
         { "inputs", scene_inputs, 680, 230, true }, { "textarea", scene_textarea, 540, 200, false },
         { "pickers", scene_pickers, 680, 130, false }, { "select", scene_select_open, 320, 330, true },
-        { "calendar", scene_calendar, 340, 360, true }, { "calendar-months", scene_calendar_months, 340, 360, true }, { "tabs", scene_tabs, 580, 160, true },
+        { "calendar", scene_calendar, 340, 360, true }, { "calendar-months", scene_calendar_months, 340, 360, true }, { "tabs", scene_tabs, 580, 160, true }, { "tabs-badges", scene_tabs_badges, 580, 140, true },
         { "navigation", scene_navigation, 620, 200, false }, { "sidebar", scene_sidebar, 260, 210, true },
         { "menu", scene_menu, 300, 290, true }, { "dialog", scene_dialog, 620, 340, true },
         { "toast", scene_toast, 420, 220, true }, { "tooltip", scene_tooltip, 260, 150, false },

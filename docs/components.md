@@ -319,7 +319,16 @@ switch (tab) { /* content */ }
 
 The underline slides to the active tab. Keyboard: Left and Right. Tabs never truncate their labels: when they are wider than their container the strip scrolls sideways, fades at the edge that has more, and brings a newly selected tab into view.
 
-Returns true on the frame the selected tab changes. `tab` is your `int`: the tabs write it on a click and keep it between 0 and `count` - 1. Tabs draw only the strip, so showing the content of the selected tab is your `switch` below it. Set the index from code and the strip scrolls that tab into view. At most 32 tabs are shown. Options: `variant` (`CUI_TABS_UNDERLINE`, the default, or `CUI_TABS_PILL`), `icons`, `badges` (array of optional short badge strings drawn in a pill after each label; `NULL` or empty entries are omitted), `size` (`CUI_SIZE_SM`, `CUI_SIZE_MD` default, or `CUI_SIZE_LG`), and `full_width`. For a compact choice between views of the same content, use a segmented control.
+Returns true on the frame the selected tab changes. `tab` is your `int`: the tabs write it on a click and keep it between 0 and `count` - 1. Tabs draw only the strip, so showing the content of the selected tab is your `switch` below it. Set the index from code and the strip scrolls that tab into view. At most 32 tabs are shown. Options: `variant` (`CUI_TABS_UNDERLINE`, the default, or `CUI_TABS_PILL`), `icons`, `badges`, `size` (`CUI_SIZE_SM`, `CUI_SIZE_MD`, the default, or `CUI_SIZE_LG`, as for buttons) and `full_width`. For a compact choice between views of the same content, use a segmented control.
+
+`badges` puts a short text in a pill after a tab's label, such as a count. It has one entry per tab; `NULL` or an empty string shows none. A tab too narrow for its label truncates the label, never the badge.
+
+```c
+const char *badges[] = { "12", "3", NULL, "8" };
+cui_tabs(ui, "pr", tabs, 4, &tab, .badges = badges);
+```
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/components/tabs-badges-dark.png"><img src="images/components/tabs-badges.png" alt="Underline tabs with counts after their labels, and small pill tabs with counts"></picture>
 
 ## Sidebar navigation
 
