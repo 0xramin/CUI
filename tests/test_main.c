@@ -13029,7 +13029,7 @@ static void test_strings(void) {
             cui_set_strings(ui, pass ? &df_on : NULL);
             for (int f = 0; f < 2; f++) {
                 cui_begin_frame(ui, 1.0f / 60.0f);
-                cui_gantt(ui, "gantt-df", &gt, 1, origin, 14, .height = 120);
+                cui_gantt(ui, "gantt-df", &gt, 1, origin, 14, .height = CUI_PX(120));
                 cui_end_frame(ui);
             }
             if (pass) h1 = draw_hash(ui); else h0 = draw_hash(ui);
