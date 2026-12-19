@@ -699,6 +699,7 @@ static bool cui__segments(cui_ctx *ui, const char *id_str, const char *const *it
             cui_node *bnode = &ui->nodes[bn];
             bnode->dir = CUI_ROW; bnode->align = CUI_ALIGN_CENTER; bnode->justify = CUI_JUSTIFY_CENTER;
             bnode->h = CUI_PX(bh); bnode->min_w = bh;
+            bnode->flags |= CUI_NF_KEEP_W;   /* a squeezed tab truncates its label, never its count */
             bnode->pad[1] = bnode->pad[3] = bpad;
             bnode->radius = CUI_CORNERS(bh * 0.5f);
             bnode->bg = cui_alpha(CUI_C(ui, FOREGROUND), sel ? 0.10f : 0.07f);

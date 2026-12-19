@@ -10591,6 +10591,30 @@ static void test_tabs_badges_and_size(void) {
     }
 }
 
+/** A badge keeps its whole text when its tab is squeezed: the vertices of a full-width
+ * strip too narrow for its tab match those of a roomy one. */
+typedef struct { float w; } tabs_squeeze_ctx;
+static void build_tabs_squeeze(cui_ctx *ui, void *user) {
+    tabs_squeeze_ctx *t = user;
+    static const char *const items[] = { "" };
+    static const char *const badges[] = { "999+" };
+    int index = 0;
+    cui_column(ui, .pad = 12, .width = CUI_PX(t->w)) {
+        cui_tabs(ui, "sq", items, 1, &index, .variant = CUI_TABS_PILL, .full_width = true, .badges = badges);
+    }
+}
+static void test_tabs_badge_squeezed(void) {
+    printf("tabs: a squeezed tab keeps its badge whole\n");
+    cui_ctx *ui = new_ctx();
+    tabs_squeeze_ctx t = { 300 };
+    run(ui, build_tabs_squeeze, &t, 3);
+    int roomy = cui_get_draw_data(ui)->vertex_count;
+    t.w = 40;
+    run(ui, build_tabs_squeeze, &t, 3);
+    CHECK(cui_get_draw_data(ui)->vertex_count == roomy);
+    cui_destroy(ui);
+}
+
 /** Four tabs make it possible to distinguish a single step from a cascade. */
 static void build_tab_step(cui_ctx *ui, void *user) {
     static const cui_tab_bar_item tabs[] = { { NULL, "Home", 0 }, { NULL, "Search", 0 },
@@ -14775,6 +14799,7 @@ int main(void) {
     test_running_job_motion();
     test_tabs_initial_reveal();
     test_tabs_badges_and_size();
+    test_tabs_badge_squeezed();
     test_tab_step();
     test_ai();
     test_system_cjk_fallback();
