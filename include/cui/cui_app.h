@@ -229,6 +229,10 @@ CUI_API bool cui_app_placement(cui_app *app, cui_window_placement *out);
 CUI_API void cui_app_follow_system_theme(cui_app *app, bool follow);
 /* True when the software renderer is drawing (no usable OpenGL, or it was asked for). */
 CUI_API bool cui_app_is_software(cui_app *app);
+/* Sets the software renderer's worker thread count (1: single-threaded, no worker
+ * threads; clamped to 32 by cui_sw_set_threads). Does nothing when the app is not
+ * using the software renderer or threads is below 1. Pass NULL for the running app. */
+CUI_API void cui_app_set_sw_threads(cui_app *app, int threads);
 /* HWND, NSWindow*, X11 Window (cast to uintptr_t), SDL_Window* or GLFWwindow*. */
 CUI_API void *cui_app_native_window(cui_app *app);
 /* Name of the active backend: "win32", "cocoa", "x11", "sdl2", "glfw". */

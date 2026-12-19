@@ -6,6 +6,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 
 ### Added
 
+- `cui_app_set_sw_threads(app, threads)` sets the software renderer's worker thread count on a `cui_app` (`1` keeps rendering single-threaded; `NULL` targets the running app), and is a no-op for GPU/OpenGL windows or values below 1. See [The window](docs/apps.md#the-window).
 - Tabs take `.badges`, a short text such as a count in a pill after each label, and `.size` (`CUI_SIZE_SM`, `CUI_SIZE_MD` or `CUI_SIZE_LG`). See [Tabs](docs/components.md#tabs) ([#225](https://github.com/yappologistic/CUI/pull/225)).
 - The trace viewer's result says which lane is under the pointer (`hovered_track`), and the trace viewer's and the flame graph's give the time under it (`has_hover_time`, `hover_time`), also over empty space and the ruler, for a crosshair or a readout of your own. See [Trace viewer](docs/components-more.md#trace-viewer) and [Flame graph](docs/components-more.md#flame-graph) ([#224](https://github.com/yappologistic/CUI/pull/224)).
 - `.gutter_width` sets the width of the trace viewer's column of lane names in points, for names longer than the default 150 points (96 below 560 wide); the plot keeps at least 80 points. See [Trace viewer](docs/components-more.md#trace-viewer) ([#223](https://github.com/yappologistic/CUI/pull/223)).

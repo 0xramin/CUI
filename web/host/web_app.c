@@ -69,6 +69,7 @@ uint8_t cui_app_backdrop_opacity(cui_app *app) { (void)app; return 0; }
 void cui_app_set_size(cui_app *app, int width, int height) { (void)app; (void)width; (void)height; }
 cui_vec2 cui_app_size(cui_app *app) { (void)app; return (cui_vec2){ web_content_width(0), web_content_height(0) }; }
 bool cui_app_is_software(cui_app *app) { (void)app; return true; }
+void cui_app_set_sw_threads(cui_app *app, int threads) { (void)app; (void)threads; }
 void *cui_app_native_window(cui_app *app) { (void)app; return NULL; }
 const char *cui_app_backend(cui_app *app) { (void)app; return "web"; }
 bool cui_app_file_dialog(cui_app *app, const cui_file_dialog_opts *opts, char *out, size_t cap) { (void)app; (void)opts; (void)out; (void)cap; return false; }

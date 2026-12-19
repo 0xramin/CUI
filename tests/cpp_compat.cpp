@@ -42,6 +42,7 @@ int cpp_app() {   // not called here: it opens a window
     (void)cui_app_close_requested(nullptr);
     cui_app_desc desc{};
     cui_app_wake(nullptr);
+    cui_app_set_sw_threads(nullptr, 1);
     desc.title = "My app";
     cui_app_set_live_frame(nullptr, frame, nullptr);
     return cui_app_run(&desc, frame, nullptr);

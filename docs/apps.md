@@ -73,6 +73,8 @@ if (cui_app_window_state(NULL) == CUI_WINDOW_MAXIMIZED && cui_button(ui, "Restor
 
 For a translucent or system-material background, use `cui_app_create_with_backdrop` or `cui_app_run_with_backdrop`, or switch at runtime with `cui_app_set_backdrop`. See [Window backgrounds](platform.md#window-backgrounds) for the roles and fallbacks.
 
+`cui_app_is_software` reports whether the window is drawing with the software renderer, and `cui_app_set_sw_threads(app, threads)` sets its worker thread count (`1` disables worker threads; values above 32 are clamped; the default is the core count up to 8). It does nothing when the app is not using the software renderer or `threads` is below 1, and accepts `NULL` for the running app.
+
 ### Reopen where it was
 
 Save `cui_app_placement` before the window closes and hand it back as `cui_app_desc.placement`. The window then opens with the size and place it had, and maximized if it was:
