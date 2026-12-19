@@ -2839,6 +2839,37 @@ static void test_multi_search_focus(void) {
     cui_destroy(ui);
 }
 
+typedef struct { int index; cui_id anchor; } select_search_focus;
+
+static void build_select_search_focus(cui_ctx *ui, void *user) {
+    select_search_focus *s = user;
+    static const char *items[] = { "Alpha", "Beta" };
+    cui_select(ui, "sel", items, 2, &s->index, .searchable = true);
+    s->anchor = cui_make_id(ui, "sel");
+}
+
+/** The searchable select moves the focus to its search field the frame after it opens,
+ * unless the app moved the focus in between; on the first opening and on later ones. */
+static void test_select_search_focus(void) {
+    cui_ctx *ui = new_ctx();
+    select_search_focus s = { .index = -1 };
+    run(ui, build_select_search_focus, &s, 2);
+    cui_vec2 at = center(rect_of(ui, s.anchor));
+    for (int pass = 0; pass < 2; pass++) {
+        click_at(ui, build_select_search_focus, &s, at.x, at.y);
+        cui_focus_id(ui, 0);
+        run(ui, build_select_search_focus, &s, 1);
+        CHECK(cui_focused_id(ui) == 0);
+        key(ui, build_select_search_focus, &s, CUI_KEY_ESCAPE, 0);
+        run(ui, build_select_search_focus, &s, 2);
+    }
+    /* left alone, the search takes the keys */
+    click_at(ui, build_select_search_focus, &s, at.x, at.y);
+    run(ui, build_select_search_focus, &s, 1);
+    CHECK(cui_focused_id(ui) != 0 && cui_focused_id(ui) != s.anchor);
+    cui_destroy(ui);
+}
+
 typedef struct { bool disabled; int drops; cui_id id; } drop_target_case;
 
 /** Use the same drop target with and without a disabled scope. */
@@ -14557,6 +14588,7 @@ int main(void) {
     test_multi_search_space(true);
     test_multi_pending_focus();
     test_multi_search_focus();
+    test_select_search_focus();
     test_disabled_file_drop();
 #ifdef CUI_TEST_WINDOWS_IMAGE_PATH
     test_windows_image_path();

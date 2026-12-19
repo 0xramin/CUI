@@ -415,7 +415,8 @@ bool cui_select_ex(cui_ctx *ui, const char *id_str, const char *const *items, in
             io.placeholder = "Search";
             io.size = CUI_SIZE_SM;
             io.autofocus = p->open;
-            if (p->open && p->opened_frame == ui->frame - 1) ui->focus = sid;
+            /* as in the multi-select: a focus change made while the list opened wins */
+            if (p->open && p->opened_frame == ui->frame - 1 && ui->focus == id && !ui->focus_next_request) ui->focus = sid;
             int box = cui__node_new(ui, 0);
             ui->nodes[box].pad[0] = 2; ui->nodes[box].pad[2] = 4;
             cui__open(ui, box);
