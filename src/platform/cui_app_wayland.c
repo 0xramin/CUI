@@ -19,6 +19,7 @@
 #include <wayland-cursor.h>
 #include <wayland-egl.h>
 #include <xkbcommon/xkbcommon.h>
+#include "cui_wayland_keymap.h"
 #include "xdg-shell-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
@@ -175,6 +176,7 @@ typedef struct cui__wl {
     struct xkb_context *xkb;
     struct xkb_keymap *keymap;
     struct xkb_state *xkb_state;
+    cui__wl_keymap_cache keymap_cache;
     int mods;
     int repeat_rate, repeat_delay_ms;
     uint32_t repeat_key;            /* evdev code + 8; 0: none held */
@@ -680,19 +682,14 @@ static cui_key cui__wl_key(xkb_keysym_t ks) {
 
 static void cui__wl_keyboard_keymap(void *data, struct wl_keyboard *k, uint32_t format, int32_t fd, uint32_t size) {
     cui__wl *w = data;
-    w->events++;
     (void)k;
-    if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && w->xkb) {
+    if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && w->xkb && size > 0) {
         char *text = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
         if (text != MAP_FAILED) {
-            struct xkb_keymap *keymap = xkb_keymap_new_from_buffer(w->xkb, text, strnlen(text, size), XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
+            size_t len = strnlen(text, size);
+            bool changed = cui__wl_keymap_apply(&w->keymap_cache, w->xkb, &w->keymap, &w->xkb_state, &w->repeat_key, text, len);
             munmap(text, size);
-            if (keymap) {
-                if (w->xkb_state) xkb_state_unref(w->xkb_state);
-                if (w->keymap) xkb_keymap_unref(w->keymap);
-                w->keymap = keymap;
-                w->xkb_state = xkb_state_new(keymap);
-            }
+            if (changed && w->shown) w->events++;
         }
     }
     close(fd);
@@ -1273,6 +1270,7 @@ static void cui__wl_destroy(cui__wl *w) {
     if (w->keyboard) wl_keyboard_destroy(w->keyboard);
     if (w->xkb_state) xkb_state_unref(w->xkb_state);
     if (w->keymap) xkb_keymap_unref(w->keymap);
+    cui__wl_keymap_cache_free(&w->keymap_cache);
     if (w->xkb) xkb_context_unref(w->xkb);
     for (int i = 0; i < w->output_count; i++) wl_output_destroy(w->outputs[i].output);
     if (w->seat) wl_seat_destroy(w->seat);

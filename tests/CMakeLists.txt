@@ -247,6 +247,9 @@ add_executable(cui_test_inflate test_inflate.c)
 target_include_directories(cui_test_inflate PRIVATE ../include)
 add_test(NAME cui_test_inflate COMMAND cui_test_inflate)
 
+add_executable(cui_test_wayland_keymap test_wayland_keymap.c)
+add_test(NAME cui_test_wayland_keymap COMMAND cui_test_wayland_keymap)
+
 # Random input against the example apps (their sources are included directly)
 if(CUI_WITH_APP)
     # the tutorial's app does what the tutorial says
