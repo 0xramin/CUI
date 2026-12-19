@@ -329,8 +329,10 @@ void cui_draw_line(cui_ctx *ui, cui_vec2 a, cui_vec2 b, float thick, cui_color c
 /* Dashes (or dots) along the polyline, spaced by length along it. It walks the line once; a
  * stretch out of `clip` (the view on the screen) is skipped to its last pattern start, so a long
  * patterned line mostly off screen costs about what its visible part does. The pattern counts
- * from the line's start, so it does not shift as the view pans. */
-void cui__draw_dashes(cui_ctx *ui, const cui_vec2 *p, int n, float th, cui_color c, bool dots, cui_rect clip) {
+ * from the line's start, so it does not shift as the view pans. With `phase`, the line goes on
+ * from a line drawn before it: *phase is how far into the pattern it starts, and on return how
+ * far into it the line ends, for the next piece. */
+void cui__draw_dashes(cui_ctx *ui, const cui_vec2 *p, int n, float th, cui_color c, bool dots, cui_rect clip, float *phase) {
     if (n > CUI__DASH_PTS) n = CUI__DASH_PTS;
     float on = dots ? 0 : th * 3.0f + 3.0f, period = on + (dots ? th * 2.2f + 2.5f : th * 2.0f + 2.5f);
     float reach = dots ? th * 0.7f + 0.3f : th;   /* how far a piece paints past its centre line */
@@ -338,10 +340,14 @@ void cui__draw_dashes(cui_ctx *ui, const cui_vec2 *p, int n, float th, cui_color
     float at[CUI__DASH_PTS];                      /* length along the line at each point */
     float total = 0;
     for (int k = 0; k < n; k++) { at[k] = total; if (k + 1 < n) total += hypotf(p[k + 1].x - p[k].x, p[k + 1].y - p[k].y); }
+    float off = phase ? *phase : 0;
+    if (!(off > 0 && off < period)) off = 0;
+    if (phase) *phase = fmodf(off + total, period);
     cui_vec2 run[CUI__DASH_PTS + 2];
     int k = 0;
-    for (float t = 0; t < total; t += period) {
-        while (k + 2 < n && at[k + 1] <= t) k++;
+    for (float t = off > 0 ? -off : 0; t < total && t + period > t; t += period) {
+        float t0 = CUI_MAX(t, 0);   /* a piece that began on the line before goes on from the start */
+        while (k + 2 < n && at[k + 1] <= t0) k++;
         cui_vec2 a = p[k], b = p[k + 1];
         bool visible = CUI_MIN(a.x, b.x) <= seen.x + seen.w && CUI_MAX(a.x, b.x) >= seen.x &&
                        CUI_MIN(a.y, b.y) <= seen.y + seen.h && CUI_MAX(a.y, b.y) >= seen.y;
@@ -350,11 +356,12 @@ void cui__draw_dashes(cui_ctx *ui, const cui_vec2 *p, int n, float th, cui_color
             float skip = floorf((at[k + 1] - on - t) / period);
             if (skip >= 2) { t += (skip - 1) * period; continue; }
         }
-        float sl = at[k + 1] - at[k], u = sl > 0 ? (t - at[k]) / sl : 0;
+        float sl = at[k + 1] - at[k], u = sl > 0 ? (t0 - at[k]) / sl : 0;
         cui_vec2 q = { a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u };
-        if (dots) { if (cui__rect_contains(seen, q.x, q.y)) cui_draw_circle(ui, q, th * 0.7f + 0.3f, c); continue; }
+        if (dots) { if (t >= 0 && cui__rect_contains(seen, q.x, q.y)) cui_draw_circle(ui, q, th * 0.7f + 0.3f, c); continue; }
         /* a dash from t to t + on, round the corners it passes */
         float end = CUI_MIN(t + on, total);
+        if (end <= 0) continue;
         int m = 0, j = k;
         run[m++] = q;
         while (j + 2 < n && at[j + 1] < end) { run[m++] = p[j + 1]; j++; }

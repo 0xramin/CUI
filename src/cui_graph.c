@@ -496,88 +496,10 @@ static int cui__gv_curve(cui_vec2 s, cui_vec2 e, bool td, float z, cui_vec2 *pts
     return 13;
 }
 
-/* draw a curve or straight waypoint stretch solid, dashed, or dotted along arc length */
-static void cui__gv_stroke_seg(cui_ctx *ui, const cui_vec2 *pts, int n, float th, cui_color c,
-                               cui_graph_edge_style style, cui_rect clip, float *phase) {
-    if (n < 2) return;
-    if (style == CUI_GRAPH_EDGE_SOLID) {
-        cui_draw_polyline(ui, pts, n, th, c, false);
-        return;
-    }
-    if (n > 16) n = 16;
-    bool dots = style == CUI_GRAPH_EDGE_DOTTED;
-    float on = dots ? 0.0f : th * 3.0f + 3.0f;
-    float period = on + (dots ? th * 2.2f + 2.5f : th * 2.0f + 2.5f);
-    if (!(period > 0.1f)) return;
-    float at[16];
-    float total = 0.0f;
-    for (int i = 0; i < n; i++) {
-        at[i] = total;
-        if (i + 1 < n) total += hypotf(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
-    }
-    if (!(total > 0.0f) || !isfinite(total)) return;
-    float reach = dots ? th * 0.7f + 0.3f : th;
-    cui_rect seen = { clip.x - reach, clip.y - reach, clip.w + 2 * reach, clip.h + 2 * reach };
-    float off = phase ? *phase : 0.0f;
-    float start_pos = off > 0.0f ? period - off : 0.0f;
-    if (phase) *phase = fmodf(off + total, period);
-    cui_vec2 run[18];
-    if (!dots && off > 0.0f && off < on) {
-        float end = CUI_MIN(on - off, total);
-        int m = 0, j = 0;
-        run[m++] = pts[0];
-        while (j + 2 < n && at[j + 1] < end) { run[m++] = pts[j + 1]; j++; }
-        float sj = at[j + 1] - at[j], w = sj > 0 ? (end - at[j]) / sj : 1.0f;
-        run[m++] = (cui_vec2){ pts[j].x + (pts[j + 1].x - pts[j].x) * w, pts[j].y + (pts[j + 1].y - pts[j].y) * w };
-        float x0 = run[0].x, y0 = run[0].y, x1 = x0, y1 = y0;
-        for (int i = 1; i < m; i++) {
-            x0 = CUI_MIN(x0, run[i].x); y0 = CUI_MIN(y0, run[i].y);
-            x1 = CUI_MAX(x1, run[i].x); y1 = CUI_MAX(y1, run[i].y);
-        }
-        if (x1 >= seen.x && x0 <= seen.x + seen.w && y1 >= seen.y && y0 <= seen.y + seen.h)
-            cui_draw_polyline(ui, run, m, th, c, false);
-    }
-    if (start_pos >= total) return;
-    double raw_steps = floor(((double)total - (double)start_pos) / (double)period) + 1.0;
-    int64_t total_steps = raw_steps > 1e9 ? (int64_t)1000000000 : (int64_t)raw_steps;
-    int k = 0, drawn = 0;
-    for (int64_t si = 0; si < total_steps && drawn < 2048; si++) {
-        float t = start_pos + (float)((double)si * (double)period);
-        if (t >= total) break;
-        while (k + 2 < n && at[k + 1] <= t) k++;
-        cui_vec2 a = pts[k], b = pts[k + 1];
-        bool vis = CUI_MIN(a.x, b.x) <= seen.x + seen.w && CUI_MAX(a.x, b.x) >= seen.x &&
-                   CUI_MIN(a.y, b.y) <= seen.y + seen.h && CUI_MAX(a.y, b.y) >= seen.y;
-        if (!vis) {
-            double skip = floor(((double)at[k + 1] - (double)on - (double)t) / (double)period);
-            if (skip >= 2.0) {
-                int64_t adv = skip > 1e9 ? (int64_t)1000000000 : (int64_t)skip;
-                si += adv - 1;
-                continue;
-            }
-        }
-        float sl = at[k + 1] - at[k], u = sl > 0 ? (t - at[k]) / sl : 0.0f;
-        cui_vec2 q = { a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u };
-        if (dots) {
-            if (cui__rect_contains(seen, q.x, q.y)) { cui_draw_circle(ui, q, th * 0.7f + 0.3f, c); drawn++; }
-            continue;
-        }
-        float end = CUI_MIN(t + on, total);
-        int m = 0, j = k;
-        run[m++] = q;
-        while (j + 2 < n && at[j + 1] < end) { run[m++] = pts[j + 1]; j++; }
-        float sj = at[j + 1] - at[j], w = sj > 0 ? (end - at[j]) / sj : 1.0f;
-        run[m++] = (cui_vec2){ pts[j].x + (pts[j + 1].x - pts[j].x) * w, pts[j].y + (pts[j + 1].y - pts[j].y) * w };
-        float x0 = run[0].x, y0 = run[0].y, x1 = x0, y1 = y0;
-        for (int i = 1; i < m; i++) {
-            x0 = CUI_MIN(x0, run[i].x); y0 = CUI_MIN(y0, run[i].y);
-            x1 = CUI_MAX(x1, run[i].x); y1 = CUI_MAX(y1, run[i].y);
-        }
-        if (x1 >= seen.x && x0 <= seen.x + seen.w && y1 >= seen.y && y0 <= seen.y + seen.h) {
-            cui_draw_polyline(ui, run, m, th, c, false);
-            drawn++;
-        }
-    }
+/* one stretch of an edge, solid or patterned; phase carries the pattern on to the next stretch */
+static void cui__gv_stroke(cui_ctx *ui, const cui_vec2 *pts, int n, float th, cui_color c, cui_graph_edge_style style, cui_rect clip, float *phase) {
+    if (style == CUI_GRAPH_EDGE_SOLID) cui_draw_polyline(ui, pts, n, th, c, false);
+    else cui__draw_dashes(ui, pts, n, th, c, style == CUI_GRAPH_EDGE_DOTTED, clip, phase);
 }
 
 static void cui__paint_graph_view(cui_ctx *ui, cui_node *n, void *data) {
@@ -619,13 +541,12 @@ static void cui__paint_graph_view(cui_ctx *ui, cui_node *n, void *data) {
                 else e_stroke.x -= trim;
             }
             int np = cui__gv_curve(s0, e_stroke, td, z, pts);
-            cui__gv_stroke_seg(ui, pts, np, th, c, est, r, &phase);
+            cui__gv_stroke(ui, pts, np, th, c, est, r, &phase);
             if (mids && (rlen & 1) == 0 && w == mid_w)
                 mids[k] = (cui_vec2){ (s0.x + e0.x) * 0.5f, (s0.y + e0.y) * 0.5f };
             if (next != b) {
                 cui_vec2 wp_seg[2] = { e0, cui__gv_port(p, r, next, true) };
-                if (est == CUI_GRAPH_EDGE_SOLID) cui_draw_line(ui, wp_seg[0], wp_seg[1], th, c);
-                else cui__gv_stroke_seg(ui, wp_seg, 2, th, c, est, r, &phase);
+                cui__gv_stroke(ui, wp_seg, 2, th, c, est, r, &phase);
                 if (mids && (rlen & 1) != 0 && w == mid_w)
                     mids[k] = (cui_vec2){ (wp_seg[0].x + wp_seg[1].x) * 0.5f, (wp_seg[0].y + wp_seg[1].y) * 0.5f };
             }

@@ -1466,7 +1466,7 @@ static void cui__bd_stroke(cui_ctx *ui, const cui_vec2 *p, int n, float th, cui_
     if (a > 0 || b > 0) { m = cui__bd_trim(p, n, a, b, body); q = body; }
     if (m >= 2) {
         if (l->dash == CUI_BOARD_SOLID) cui_draw_polyline(ui, q, m, th, c, false);
-        else cui__draw_dashes(ui, q, m, th, c, l->dash == CUI_BOARD_DOTTED, clip);
+        else cui__draw_dashes(ui, q, m, th, c, l->dash == CUI_BOARD_DOTTED, clip, NULL);
     }
     float dot = th * 1.2f + 1.8f;
     if (l->start_cap == CUI_BOARD_CAP_ARROW) cui__bd_arrow(ui, p, n, s, c, true);
