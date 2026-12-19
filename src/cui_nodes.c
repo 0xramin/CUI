@@ -460,10 +460,11 @@ static void cui__paint_ne_canvas(cui_ctx *ui, cui_node *n, void *data) {
     cui__ne_build *b = data;
     cui__ne_state *st = b->st;
     cui_rect r = n->rect;
+    cui__nc_view pv = cui__nc_paint_view(&b->v, r);
     if (!b->disabled) cui__nc_paint_wheel_hit(ui, cui__ne_scroll_id(b->id), r);
     float z = b->v.z;
     cui_push_clip(ui, cui__rect_inset(r, 1));   /* the node's own clip starts after this paint */
-    if (b->grid) cui__nc_paint_grid(ui, &b->v, r);
+    if (b->grid) cui__nc_paint_grid(ui, &pv, r);
     /* links, under the nodes */
     float th = cui__ne_wire_thickness(z);
     for (int i = 0; i < b->link_n; i++) {
@@ -474,7 +475,7 @@ static void cui__paint_ne_canvas(cui_ctx *ui, cui_node *n, void *data) {
         if (!pa || !pd) continue;
         bool sel = st->link_selected && st->sel_link == l->id;
         cui_color c = sel ? cui__ne_accent(ui) : cui_alpha(cui__ne_type_color(ui, pa->type), 0.85f);
-        cui__ne_draw_wire(ui, cui__nc_screen(&b->v, pa->x, pa->y), cui__nc_screen(&b->v, pd->x, pd->y), z, sel ? th + 0.5f : th, c);
+        cui__ne_draw_wire(ui, cui__nc_screen(&pv, pa->x, pa->y), cui__nc_screen(&pv, pd->x, pd->y), z, sel ? th + 0.5f : th, c);
     }
     cui_pop_clip(ui);
 }
@@ -485,25 +486,26 @@ static void cui__paint_ne_overlay(cui_ctx *ui, cui_node *n, void *data) {
     cui__ne_state *st = b->st;
     float z = b->v.z;
     cui_rect r = ui->nodes[b->editor_node].rect;
+    cui__nc_view pv = cui__nc_paint_view(&b->v, r);
     cui_color acc = cui__ne_accent(ui);
     if (st->mode == NE_WIRE) {
         const cui__ne_pin *src = cui__ne_find_pin(b->pins, b->pin_n, st->wire_pin);
         if (src) {
-            cui_vec2 a = cui__nc_screen(&b->v, src->x, src->y), m = { ui->mx, ui->my };
+            cui_vec2 a = cui__nc_screen(&pv, src->x, src->y), m = { ui->mx, ui->my };
             const cui__ne_pin *tp = st->has_target ? cui__ne_find_pin(b->pins, b->pin_n, st->target_pin) : NULL;
-            if (tp) m = cui__nc_screen(&b->v, tp->x, tp->y);
+            if (tp) m = cui__nc_screen(&pv, tp->x, tp->y);
             if (src->kind == NE_OUT) cui__ne_draw_wire(ui, a, m, z, cui__ne_wire_thickness(z), acc);
             else cui__ne_draw_wire(ui, m, a, z, cui__ne_wire_thickness(z), acc);
             if (!tp) cui_draw_circle(ui, m, CUI_MAX(2.5f, 3.0f * z), acc);
         }
     }
-    if (st->mode == NE_MARQUEE) cui__nc_paint_marquee(ui, &b->v, st->mq_x0, st->mq_y0, st->mq_x1, st->mq_y1, acc);
+    if (st->mode == NE_MARQUEE) cui__nc_paint_marquee(ui, &pv, st->mq_x0, st->mq_y0, st->mq_x1, st->mq_y1, acc);
     if (b->bg_focus) {
         float rad = ui->theme.radius_panel;
         cui_draw_rect_border(ui, cui__rect_inset(r, 1), CUI_CORNERS(rad - 1), cui__rgba(0, 0, 0, 0), CUI_C(ui, FOCUS_RING), 2);
     }
     st->mm.valid = false;
-    if (b->minimap && b->node_n > 0) cui__nc_paint_minimap(ui, &b->v, r, b->nodes, b->node_n, &st->sel, acc, &st->mm);
+    if (b->minimap && b->node_n > 0) cui__nc_paint_minimap(ui, &pv, r, b->nodes, b->node_n, &st->sel, acc, &st->mm);
     (void)n;
 }
 

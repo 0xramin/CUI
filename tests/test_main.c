@@ -5499,6 +5499,59 @@ static void test_dialog_moved_contents(void) {
     cui_destroy(ui);
 }
 
+/* What a dialog holds while it is dragged: a component that paints from places it
+ * worked out while it was built, from last frame's rectangles. */
+typedef struct { bool open; int what; float x[2], y[2]; cui_node_view view; } dlg_drag_ctx;
+static void build_dialog_dragged(cui_ctx *ui, void *u) {
+    dlg_drag_ctx *d = u;
+    cui_dialog(ui, "Dragged", &d->open, .draggable = true, .width = 600) {
+        if (d->what == 0 && cui_node_editor_begin(ui, "graph", &d->view, .height = CUI_PX(240), .minimap = true)) {
+            cui_node_begin(ui, 1, &d->x[0], &d->y[0], "Source");
+            cui_node_output(ui, 11, "Out");
+            cui_node_end(ui);
+            cui_node_begin(ui, 2, &d->x[1], &d->y[1], "Sink");
+            cui_node_input(ui, 21, "In");
+            cui_node_end(ui);
+            cui_node_link(ui, 100, 11, 21);
+            cui_node_editor_end(ui);
+        }
+    }
+}
+
+/** While a dialog is dragged, what a component in it paints stays with what the
+ * layout moved this frame: the frame drawn in the middle of the drag is the one
+ * drawn once the dialog rests there. */
+static void test_dialog_dragged_paint(void) {
+    printf("dialog: what is painted in a dragged dialog keeps up with it\n");
+    static const char *names[] = { "node editor" };
+    for (int what = 0; what < (int)(sizeof names / sizeof names[0]); what++) {
+        cui_ctx *ui = new_ctx();
+        cui_set_viewport(ui, 900, 640, 1);
+        cui_set_reduced_motion(ui, true);
+        dlg_drag_ctx d = { .open = true, .what = what, .x = { 20, 260 }, .y = { 30, 90 }, .view = { 0, 0, 1 } };
+        run(ui, build_dialog_dragged, &d, 4);
+        cui_id head_id = (cui_make_id(ui, "Dragged") ^ 0xD1A106u) ^ 0xD2A6u;
+        cui_rect head = rect_of(ui, head_id);
+        CHECK(head.w > 0);
+        float hx = head.x + 40, hy = head.y + head.h / 2;
+        cui_input_mouse_move(ui, hx, hy);
+        run(ui, build_dialog_dragged, &d, 2);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+        run(ui, build_dialog_dragged, &d, 1);
+        for (int k = 1; k <= 4; k++) {
+            cui_input_mouse_move(ui, hx + 30 * (float)k, hy + 20 * (float)k);
+            run(ui, build_dialog_dragged, &d, 1);
+        }
+        uint32_t moving = frame_hash(ui);     /* the dialog moved by 30,20 since the last frame */
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        run(ui, build_dialog_dragged, &d, 3);
+        CHECK_NEAR(rect_of(ui, head_id).x, head.x + 120, 0.01);
+        if (frame_hash(ui) != moving) printf("  %s: the frame in the middle of the drag differs\n", names[what]);
+        CHECK(frame_hash(ui) == moving);
+        cui_destroy(ui);
+    }
+}
+
 typedef struct { int chosen; cui_id trigger; } menu_ctx;
 static void build_menu(cui_ctx *ui, void *u) {
     menu_ctx *m = u;
@@ -15031,6 +15084,7 @@ int main(void) {
     test_dialog_resize();
     test_dialog_resize_footer_and_window();
     test_dialog_moved_contents();
+    test_dialog_dragged_paint();
     test_menu();
     test_focus_id();
     test_focus_trap();
