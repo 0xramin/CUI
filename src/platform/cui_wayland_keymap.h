@@ -1,6 +1,7 @@
 /* Two-entry LRU cache of compiled XKB keymaps matched by exact bytes (bounded
  * at 1 MiB per map), so repeated wl_keyboard.keymap broadcasts (e.g. virtual
- * keyboards or layout toggles) avoid recompiling identical maps. */
+ * keyboards or layout toggles) avoid recompiling identical maps. Include
+ * xkbcommon.h first; tests/test_wayland_keymap.c brings stand-ins for it. */
 #ifndef CUI_WAYLAND_KEYMAP_H
 #define CUI_WAYLAND_KEYMAP_H
 
@@ -54,9 +55,9 @@ static bool cui__wl_keymap_apply(cui__wl_keymap_cache *c, struct xkb_context *xk
         keymap = xkb_keymap_new_from_buffer(xkb, text, len, XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
     if (!keymap) return false;
     if (keymap == *keymap_io && *state_io) {
-        /* Reusing the existing xkb_state on identical keymap bytes is safe:
-         * Wayland sends wl_keyboard.modifiers after keymap, which overwrites
-         * the full depressed/latched/locked/group mask via xkb_state_update_mask. */
+        /* The modifiers and the layout in use stay as they are: the protocol promises
+         * wl_keyboard.modifiers after enter, not after keymap, so a fresh state here
+         * could drop a Shift that is still held. */
         if (hit >= 0) c->next = hit ^ 1;
         xkb_keymap_unref(keymap);
         return false;
