@@ -1115,6 +1115,18 @@ static void cui__wl_toplevel_close(void *data, struct xdg_toplevel *t) {
 
 static const struct xdg_toplevel_listener cui__wl_toplevel_listener = { cui__wl_toplevel_configure, cui__wl_toplevel_close };
 
+/* The smallest and largest size the compositor may give the window, title bar included. */
+static void cui__wl_bounds(cui__wl *w) {
+    const cui_app_desc *d = &w->app->desc;
+    int bar = cui__wl_bar_height(w);
+    if (d->fixed_size) {
+        xdg_toplevel_set_min_size(w->toplevel, w->width, w->height + bar);
+        xdg_toplevel_set_max_size(w->toplevel, w->width, w->height + bar);
+    } else {
+        xdg_toplevel_set_min_size(w->toplevel, d->min_width, d->min_height + bar);
+    }
+}
+
 static void cui__wl_xdg_surface_configure(void *data, struct xdg_surface *xs, uint32_t serial) {
     cui__wl *w = data;
     w->events++;
@@ -1139,18 +1151,6 @@ static void cui__wl_xdg_surface_configure(void *data, struct xdg_surface *xs, ui
 }
 
 static const struct xdg_surface_listener cui__wl_xdg_surface_listener = { cui__wl_xdg_surface_configure };
-
-/* The smallest and largest size the compositor may give the window, title bar included. */
-static void cui__wl_bounds(cui__wl *w) {
-    const cui_app_desc *d = &w->app->desc;
-    int bar = cui__wl_bar_height(w);
-    if (d->fixed_size) {
-        xdg_toplevel_set_min_size(w->toplevel, w->width, w->height + bar);
-        xdg_toplevel_set_max_size(w->toplevel, w->width, w->height + bar);
-    } else {
-        xdg_toplevel_set_min_size(w->toplevel, d->min_width, d->min_height + bar);
-    }
-}
 
 static void cui__wl_decoration_configure(void *data, struct zxdg_toplevel_decoration_v1 *d, uint32_t mode) {
     cui__wl *w = data;

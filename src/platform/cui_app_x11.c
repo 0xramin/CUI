@@ -216,6 +216,30 @@ static XIC cui__x11_create_ic(cui__x11 *x) {
     return XCreateIC(x->im, XNInputStyle, style, XNClientWindow, x->win, XNFocusWindow, x->win, NULL);
 }
 
+/* Tells the window manager the smallest size and, for a fixed-size window, the only one. */
+static void cui__x11_size_hints(cui_app *app) {
+    cui__x11 *x = cui__x(app);
+    XSizeHints *hints = XAllocSizeHints();
+    if (!hints) return;
+    /* static gravity: positions name the content's corner, not the window manager's frame */
+    hints->flags = PMinSize | PWinGravity;
+    hints->win_gravity = StaticGravity;
+    if (x->normal_pos_known) {
+        hints->flags |= USPosition;
+        hints->x = x->normal_x;
+        hints->y = x->normal_y;
+    }
+    hints->min_width = (int)(app->desc.min_width * x->scale);
+    hints->min_height = (int)(app->desc.min_height * x->scale);
+    if (app->desc.fixed_size) {
+        hints->flags |= PMaxSize;
+        hints->min_width = hints->max_width = x->width;
+        hints->min_height = hints->max_height = x->height;
+    }
+    XSetWMNormalHints(x->dpy, x->win, hints);
+    XFree(hints);
+}
+
 bool cui__plat_init(cui_app *app) {
     cui__x11 *x = calloc(1, sizeof *x);
     if (!x) return false;
@@ -308,26 +332,7 @@ bool cui__plat_init(cui_app *app) {
         Atom version = 5;
         XChangeProperty(x->dpy, x->win, x->xdnd_aware, XA_ATOM, 32, PropModeReplace, (unsigned char *)&version, 1);
     }
-    XSizeHints *hints = XAllocSizeHints();
-    if (hints) {
-        /* static gravity: positions name the content's corner, not the window manager's frame */
-        hints->flags = PMinSize | PWinGravity;
-        hints->win_gravity = StaticGravity;
-        if (x->normal_pos_known) {
-            hints->flags |= USPosition;
-            hints->x = x->normal_x;
-            hints->y = x->normal_y;
-        }
-        hints->min_width = (int)(app->desc.min_width * x->scale);
-        hints->min_height = (int)(app->desc.min_height * x->scale);
-        if (app->desc.fixed_size) {
-            hints->flags |= PMaxSize;
-            hints->min_width = hints->max_width = x->width;
-            hints->min_height = hints->max_height = x->height;
-        }
-        XSetWMNormalHints(x->dpy, x->win, hints);
-        XFree(hints);
-    }
+    cui__x11_size_hints(app);
     /* Desktops find the window's .desktop file (name, icon, dock entry) by
      * matching WM_CLASS against its file name, so both parts carry the app ID */
     XClassHint *ch = XAllocClassHint();
@@ -891,6 +896,33 @@ static void cui__x11_event(cui_app *app, XEvent *ev) {
     }
 }
 
+/* Reads _NET_WM_STATE and WM_STATE. A minimized window keeps its maximized properties. */
+static void cui__x11_read_state(cui__x11 *x, bool *maximized, bool *minimized) {
+    bool horz = false, vert = false, hidden = false;
+    Atom type;
+    int format;
+    unsigned long count, after;
+    unsigned char *data = NULL;
+    if (XGetWindowProperty(x->dpy, x->win, x->net_wm_state, 0, 64, False, XA_ATOM, &type, &format, &count, &after, &data) == Success &&
+        data && format == 32) {
+        const Atom *atoms = (const Atom *)data;   /* format 32 arrives as an array of longs */
+        for (unsigned long i = 0; i < count; i++) {
+            if (atoms[i] == x->net_wm_maximized_horz) horz = true;
+            if (atoms[i] == x->net_wm_maximized_vert) vert = true;
+            if (atoms[i] == x->net_wm_hidden) hidden = true;
+        }
+    }
+    if (data) XFree(data);
+    /* ICCCM WM_STATE, for window managers that minimize without _NET_WM_STATE_HIDDEN */
+    data = NULL;
+    if (XGetWindowProperty(x->dpy, x->win, x->wm_state, 0, 2, False, x->wm_state, &type, &format, &count, &after, &data) == Success &&
+        data && format == 32 && count >= 1 && ((const long *)data)[0] == IconicState)
+        hidden = true;
+    if (data) XFree(data);
+    *maximized = horz && vert;
+    *minimized = hidden;
+}
+
 void cui__plat_wake(cui_app *app) { cui__wake_pipe_post(cui__x(app)->wake); }
 
 void cui__plat_wait(cui_app *app, double timeout) {
@@ -984,33 +1016,6 @@ void cui__plat_restore(cui_app *app) {
         XSendEvent(x->dpy, DefaultRootWindow(x->dpy), False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
         XFlush(x->dpy);
     }
-}
-
-/* Reads _NET_WM_STATE and WM_STATE. A minimized window keeps its maximized properties. */
-static void cui__x11_read_state(cui__x11 *x, bool *maximized, bool *minimized) {
-    bool horz = false, vert = false, hidden = false;
-    Atom type;
-    int format;
-    unsigned long count, after;
-    unsigned char *data = NULL;
-    if (XGetWindowProperty(x->dpy, x->win, x->net_wm_state, 0, 64, False, XA_ATOM, &type, &format, &count, &after, &data) == Success &&
-        data && format == 32) {
-        const Atom *atoms = (const Atom *)data;   /* format 32 arrives as an array of longs */
-        for (unsigned long i = 0; i < count; i++) {
-            if (atoms[i] == x->net_wm_maximized_horz) horz = true;
-            if (atoms[i] == x->net_wm_maximized_vert) vert = true;
-            if (atoms[i] == x->net_wm_hidden) hidden = true;
-        }
-    }
-    if (data) XFree(data);
-    /* ICCCM WM_STATE, for window managers that minimize without _NET_WM_STATE_HIDDEN */
-    data = NULL;
-    if (XGetWindowProperty(x->dpy, x->win, x->wm_state, 0, 2, False, x->wm_state, &type, &format, &count, &after, &data) == Success &&
-        data && format == 32 && count >= 1 && ((const long *)data)[0] == IconicState)
-        hidden = true;
-    if (data) XFree(data);
-    *maximized = horz && vert;
-    *minimized = hidden;
 }
 
 cui_window_state cui__plat_window_state(cui_app *app) {
