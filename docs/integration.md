@@ -51,7 +51,7 @@ An idle CUI app costs nothing: with no input and nothing animating, `cui_needs_r
 | `cui_input_mouse_leave(ui)` | The pointer left the window |
 | `cui_input_scroll(ui, dx, dy)` | In lines. Positive `dy` is the wheel moving up, toward the top of the content. Trackpads: pixels / 44 |
 | `cui_input_key(ui, key, down, mods)` | `CUI_KEY_*` and `CUI_MOD_SHIFT`, `CTRL`, `ALT`, `SUPER`. Send key repeats as additional presses |
-| `cui_input_text(ui, utf8)` | Typed characters after keyboard layout and IME processing (ASCII control characters `< 32` and `127` are stripped before hooks and text fields) |
+| `cui_input_text(ui, utf8)` | Typed characters after keyboard layout and IME processing. ASCII control characters (below 32, and 127) are left out: send Enter, Tab and the like with `cui_input_key` |
 | `cui_input_focus(ui, focused)` | Window focus changes |
 
 ### Component input
@@ -60,6 +60,8 @@ An idle CUI app costs nothing: with no input and nothing animating, `cui_needs_r
 An observer can handle pointer motion, buttons, scrolling and focus changes
 while returning false so CUI controls still receive the same input. A hook
 that returns true owns delivery. Copy any text kept beyond the callback.
+Text events hold no ASCII control characters, so read Enter, Tab, Backspace,
+Escape and Delete from their key events.
 
 A host that queues input can replay its pointer events through the normal
 entry points. For key, text and focus events, call `cui_dispatch_input` after
