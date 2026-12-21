@@ -920,7 +920,6 @@ static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             cp = 0x10000 + (((uint32_t)w->high_surrogate - 0xD800) << 10) + ((uint32_t)c - 0xDC00);
             w->high_surrogate = 0;
         }
-        if (cp < 32 || cp == 127) return 0;
         char buf[8];
         int n = cui__utf8_encode(cp, buf);
         buf[n] = 0;
