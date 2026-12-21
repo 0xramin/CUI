@@ -73,7 +73,7 @@ if (cui_app_window_state(NULL) == CUI_WINDOW_MAXIMIZED && cui_button(ui, "Restor
 
 For a translucent or system-material background, use `cui_app_create_with_backdrop` or `cui_app_run_with_backdrop`, or switch at runtime with `cui_app_set_backdrop`. See [Window backgrounds](platform.md#window-backgrounds) for the roles and fallbacks.
 
-`cui_app_is_software` reports whether the window is drawing with the software renderer, and `cui_app_set_sw_threads(app, threads)` sets its worker thread count (`1` disables worker threads; values above 32 are clamped; the default is the core count up to 8). It does nothing when the app is not using the software renderer or `threads` is below 1, and accepts `NULL` for the running app.
+`cui_app_is_software` says whether the software renderer draws the window. It uses as many threads as the machine has cores, up to 8; `cui_app_set_sw_threads(app, threads)` changes that, for example to leave cores to the app's own work. `1` draws on the window thread alone, and values outside 1 to 32 are clamped. Call it on the window thread, at any time; a window drawn by OpenGL or a GPU API ignores it.
 
 ### Reopen where it was
 

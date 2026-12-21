@@ -1,8 +1,14 @@
-/* Windows drawn by the software renderer: the first frame comes without a wait. */
+/* Windows drawn by the software renderer: the first frame comes without a wait, and
+ * cui_app_set_sw_threads sets how many threads draw. */
+#define _POSIX_C_SOURCE 200809L
 #include <cui/cui_app.h>
 
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef __linux__
+#include <dirent.h>
+#include <time.h>
+#endif
 
 static int failures;
 
@@ -35,6 +41,65 @@ static void test_first_frame_does_not_wait(void) {
     expect(best < 0.010f, "the first frame starts without waiting for a refresh period");
 }
 
+/** Draw one frame that repaints the whole window, large enough for every thread to get a share. */
+static bool draw_frame(cui_app *app, int step) {
+    cui_ctx *ui = cui_app_ui(app);
+    cui_vec2 size = cui_viewport_size(ui);
+    for (int i = 0; i < 64; i++)
+        cui_draw_rect(ui, (cui_rect){ 0, size.y * (float)i / 64, size.x, size.y / 64 + 1 }, (cui_corners){ 0 },
+                      (cui_color){ (unsigned char)(i * 4), (unsigned char)(step * 40), 90, 255 });
+    cui_request_redraw(ui);
+    return cui_app_frame(app);   /* renders what was drawn above and begins the next frame */
+}
+
+#ifdef __linux__
+/** The threads of this process, once there are `want` of them or half a second has passed: a
+ * thread that was joined can stay listed for a moment. */
+static int count_threads(int want) {
+    int n = 0;
+    for (int i = 0; i < 100; i++) {
+        DIR *dir = opendir("/proc/self/task");
+        if (!dir) return -1;
+        n = 0;
+        for (struct dirent *e; (e = readdir(dir)) != NULL;) n += e->d_name[0] != '.';
+        closedir(dir);
+        if (n == want) break;
+        nanosleep(&(struct timespec){ .tv_nsec = 5000000 }, NULL);
+    }
+    return n;
+}
+#endif
+
+/** Change the count between frames and while one is being built, and count the threads after
+ * each frame (Linux). Under a thread sanitizer this also checks that the pool ends cleanly. */
+static void test_thread_count(void) {
+    static const struct { int asked, drawing; } steps[] = { { 1, 1 }, { 4, 4 }, { 2, 2 }, { 0, 1 }, { 3, 3 }, { -5, 1 }, { 100, 32 }, { 1, 1 } };
+    cui_app *app = create_app();
+    expect(app != NULL, "create the window");
+    if (!app) return;
+    cui_app_set_sw_threads(app, 2);
+    bool drawn = cui_app_frame(app) && draw_frame(app, 0);
+    cui_app_set_sw_threads(app, 1);
+#ifdef __linux__
+    /* what the window library runs, and a thread sanitizer from the first pthread_create on */
+    int others = count_threads(1) - 1;
+#endif
+    for (int i = 0; drawn && i < (int)(sizeof steps / sizeof steps[0]); i++) {
+        cui_app_set_sw_threads(i % 2 ? app : NULL, steps[i].asked);
+        drawn = draw_frame(app, i + 1);
+#ifdef __linux__
+        int want = others + steps[i].drawing, got = count_threads(want);
+        if (got < 0) continue;   /* no /proc */
+        printf("asked for %d: %d threads draw\n", steps[i].asked, got - others);
+        expect(got == want, "the software renderer draws with the threads asked for");
+#endif
+    }
+    expect(drawn, "frames go on while the thread count changes");
+    cui_app_set_sw_threads(app, 4);
+    (void)draw_frame(app, 9);
+    cui_app_destroy(app);   /* with the threads still there */
+}
+
 int main(void) {
 #if !defined(_WIN32) && !defined(__APPLE__)
     if (!getenv("DISPLAY") && !getenv("WAYLAND_DISPLAY")) {
@@ -43,5 +108,6 @@ int main(void) {
     }
 #endif
     test_first_frame_does_not_wait();
+    test_thread_count();
     return failures != 0;
 }
