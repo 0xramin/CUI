@@ -142,6 +142,7 @@ typedef struct cui__wl {
     int pending_w, pending_h;       /* xdg_toplevel.configure, until xdg_surface.configure */
     bool pending_maximized, pending_fullscreen, pending_tiled, pending_activated;
     bool configured, maximized, fullscreen, tiled, minimized;
+    bool under_maximized;           /* fullscreen: the window goes back to maximized */
     bool server_decoration;         /* the compositor draws the title bar */
     unsigned events;                /* counts the compositor's events that are news for the app (cui__wl_pump) */
 
@@ -1115,11 +1116,15 @@ static void cui__wl_toplevel_close(void *data, struct xdg_toplevel *t) {
 
 static const struct xdg_toplevel_listener cui__wl_toplevel_listener = { cui__wl_toplevel_configure, cui__wl_toplevel_close };
 
-/* The smallest and largest size the compositor may give the window, title bar included. */
+/* The smallest and largest size the compositor may give the window, title bar included. A
+ * fullscreen window has none: it takes its display's size. */
 static void cui__wl_bounds(cui__wl *w) {
     const cui_app_desc *d = &w->app->desc;
     int bar = cui__wl_bar_height(w);
-    if (d->fixed_size) {
+    if (w->fullscreen) {
+        xdg_toplevel_set_min_size(w->toplevel, 0, 0);
+        xdg_toplevel_set_max_size(w->toplevel, 0, 0);
+    } else if (d->fixed_size) {
         xdg_toplevel_set_min_size(w->toplevel, w->width, w->height + bar);
         xdg_toplevel_set_max_size(w->toplevel, w->width, w->height + bar);
     } else {
@@ -1130,6 +1135,9 @@ static void cui__wl_bounds(cui__wl *w) {
 static void cui__wl_xdg_surface_configure(void *data, struct xdg_surface *xs, uint32_t serial) {
     cui__wl *w = data;
     w->events++;
+    bool fullscreen_changed = w->fullscreen != w->pending_fullscreen;
+    /* some compositors leave out the maximized state while a window is fullscreen */
+    if (w->pending_fullscreen && fullscreen_changed) w->under_maximized = w->maximized || w->pending_maximized;
     w->maximized = w->pending_maximized; w->fullscreen = w->pending_fullscreen; w->tiled = w->pending_tiled;
     /* a compositor configures a window as it minimizes it too (it is no longer the active one):
      * the window is back when it is the active one again */
@@ -1142,6 +1150,7 @@ static void cui__wl_xdg_surface_configure(void *data, struct xdg_surface *xs, ui
     if (w->pending_h > 0) w->height = w->pending_h - bar > 1 ? w->pending_h - bar : 1;
     else if (normal) w->height = w->normal_h;
     if (normal) { w->normal_w = w->width; w->normal_h = w->height; }
+    if (fullscreen_changed && w->configured) cui__wl_bounds(w);
     xdg_surface_ack_configure(xs, serial);
     cui__wl_apply(w);
     w->configured = true;
@@ -1337,6 +1346,10 @@ bool cui__plat_init(cui_app *app) {
      * then (cui__wl_bounds), and again when the decoration or a fixed window's size changes. */
     const cui_window_placement *pl = app->desc.placement;
     if (pl && pl->state == CUI_WINDOW_MAXIMIZED) xdg_toplevel_set_maximized(w->toplevel);
+    if (app->desc.fullscreen) {
+        xdg_toplevel_set_fullscreen(w->toplevel, NULL);
+        w->maximized = pl && pl->state == CUI_WINDOW_MAXIMIZED;   /* what the first configure finds under it */
+    }
     if (w->seat && w->data_manager) {
         w->data_device = wl_data_device_manager_get_data_device(w->data_manager, w->seat);
         wl_data_device_add_listener(w->data_device, &cui__wl_device_listener, w);
@@ -1628,9 +1641,18 @@ void cui__plat_minimize(cui_app *app) {
 
 void cui__plat_restore(cui_app *app) {
     cui__wl *w = cui__wl_of(app);
-    if (w->maximized) xdg_toplevel_unset_maximized(w->toplevel);
+    if (w->maximized && !w->fullscreen) xdg_toplevel_unset_maximized(w->toplevel);
     w->minimized = false;   /* a client cannot bring its window back from the dock */
 }
+
+/* No output is named: the compositor takes the one the window is on. */
+void cui__plat_set_fullscreen(cui_app *app, bool on) {
+    cui__wl *w = cui__wl_of(app);
+    if (on) xdg_toplevel_set_fullscreen(w->toplevel, NULL);
+    else xdg_toplevel_unset_fullscreen(w->toplevel);
+}
+
+bool cui__plat_is_fullscreen(cui_app *app) { return cui__wl_of(app)->fullscreen; }
 
 cui_window_state cui__plat_window_state(cui_app *app) {
     cui__wl *w = cui__wl_of(app);
@@ -1644,6 +1666,6 @@ void cui__plat_placement(cui_app *app, cui_window_placement *out) {
     out->width = w->normal_w;
     out->height = w->normal_h;
     out->has_position = false;
-    out->state = w->maximized ? CUI_WINDOW_MAXIMIZED : CUI_WINDOW_NORMAL;
+    out->state = (w->fullscreen ? w->under_maximized : w->maximized) ? CUI_WINDOW_MAXIMIZED : CUI_WINDOW_NORMAL;
 }
 

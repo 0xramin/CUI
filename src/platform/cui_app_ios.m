@@ -496,6 +496,8 @@ void *cui__plat_native(cui_app *app) { return (__bridge void *)cui__ios_p(app).w
 void cui__plat_maximize(cui_app *app) { (void)app; }
 void cui__plat_minimize(cui_app *app) { (void)app; }
 void cui__plat_restore(cui_app *app) { (void)app; }
+void cui__plat_set_fullscreen(cui_app *app, bool on) { (void)app; (void)on; }
+bool cui__plat_is_fullscreen(cui_app *app) { (void)app; return false; }
 void cui__plat_set_position(cui_app *app, int x, int y) { (void)app; (void)x; (void)y; }
 
 cui_window_state cui__plat_window_state(cui_app *app) {

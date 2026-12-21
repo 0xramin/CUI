@@ -108,11 +108,16 @@ void cui__app_window_button(void *user, cui_window_button button);
 void cui__plat_maximize(cui_app *app);
 void cui__plat_minimize(cui_app *app);
 void cui__plat_restore(cui_app *app);
-cui_window_state cui__plat_window_state(cui_app *app);
+cui_window_state cui__plat_window_state(cui_app *app);   /* leaves fullscreen to cui__plat_is_fullscreen */
+/* Enters or leaves fullscreen. cui_app.c calls it only for a change, and enters only from a window
+ * that is not minimized. Leaving goes back to the size, place and maximized state before. */
+void cui__plat_set_fullscreen(cui_app *app, bool on);
+bool cui__plat_is_fullscreen(cui_app *app);              /* also while a fullscreen window is minimized */
 void cui__plat_set_position(cui_app *app, int x, int y);
-/* Fills in the normal size and place, and the state: maximized also for a minimized window that
- * comes back maximized. desc.placement, when set, has already set desc.width and desc.height;
- * cui__plat_init places the window and cui__plat_show opens it maximized. */
+/* Fills in the normal size and place, and the state: maximized also for a minimized or a
+ * fullscreen window that goes back to maximized. desc.placement, when set, has already set
+ * desc.width and desc.height; cui__plat_init places the window and cui__plat_show opens it
+ * maximized, and fullscreen for desc.fullscreen. */
 void cui__plat_placement(cui_app *app, cui_window_placement *out);
 
 #endif

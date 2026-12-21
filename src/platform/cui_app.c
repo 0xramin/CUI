@@ -298,7 +298,12 @@ uint8_t cui_app_backdrop_opacity(cui_app *app) {
     return app ? app->backdrop.opacity : 0;
 }
 
-void cui_app_set_size(cui_app *app, int w, int h) { app = cui__app_or_current(app); if (app) cui__plat_set_size(app, w, h); }
+/* A fullscreen window has its display's size and place, so resizing, moving and maximizing it do
+ * nothing, on every backend alike. */
+void cui_app_set_size(cui_app *app, int w, int h) {
+    app = cui__app_or_current(app);
+    if (app && !cui__plat_is_fullscreen(app)) cui__plat_set_size(app, w, h);
+}
 
 void cui_app_follow_system_theme(cui_app *app, bool follow) {
     app = cui__app_or_current(app);
@@ -577,17 +582,35 @@ void cui_app_maximize(cui_app *app) {
     app = cui__app_or_current(app);
     /* a fixed-size window has no maximized state: on Win32 its borders are gone, and other
      * backends would still grow it */
-    if (app && !app->desc.fixed_size) cui__plat_maximize(app);
+    if (app && !app->desc.fixed_size && !cui__plat_is_fullscreen(app)) cui__plat_maximize(app);
 }
 
 void cui_app_minimize(cui_app *app) { app = cui__app_or_current(app); if (app) cui__plat_minimize(app); }
-void cui_app_restore(cui_app *app) { app = cui__app_or_current(app); if (app) cui__plat_restore(app); }
-void cui_app_set_position(cui_app *app, int x, int y) { app = cui__app_or_current(app); if (app) cui__plat_set_position(app, x, y); }
+
+void cui_app_fullscreen(cui_app *app) {
+    app = cui__app_or_current(app);
+    if (!app) return;
+    if (cui__plat_window_state(app) == CUI_WINDOW_MINIMIZED) cui__plat_restore(app);   /* as cui_app_maximize brings it back */
+    if (!cui__plat_is_fullscreen(app)) cui__plat_set_fullscreen(app, true);
+}
+
+void cui_app_restore(cui_app *app) {
+    app = cui__app_or_current(app);
+    if (!app) return;
+    if (cui_app_window_state(app) == CUI_WINDOW_FULLSCREEN) cui__plat_set_fullscreen(app, false);
+    else cui__plat_restore(app);   /* a minimized fullscreen window comes back fullscreen */
+}
+
+void cui_app_set_position(cui_app *app, int x, int y) {
+    app = cui__app_or_current(app);
+    if (app && !cui__plat_is_fullscreen(app)) cui__plat_set_position(app, x, y);
+}
 
 bool cui__app_window_frame(void *user, cui_window_frame *frame) {
     cui_app *app = user;
     if (!app->title_bar) return false;
-    frame->maximized = cui__plat_window_state(app) == CUI_WINDOW_MAXIMIZED;
+    cui_window_state state = cui_app_window_state(app);
+    frame->maximized = state == CUI_WINDOW_MAXIMIZED || state == CUI_WINDOW_FULLSCREEN;   /* the button restores from both */
     frame->resizable = !app->desc.fixed_size;
     return true;
 }
@@ -605,7 +628,9 @@ void cui__app_window_button(void *user, cui_window_button button) {
 
 cui_window_state cui_app_window_state(cui_app *app) {
     app = cui__app_or_current(app);
-    return app ? cui__plat_window_state(app) : CUI_WINDOW_NORMAL;
+    if (!app) return CUI_WINDOW_NORMAL;
+    cui_window_state state = cui__plat_window_state(app);
+    return state != CUI_WINDOW_MINIMIZED && cui__plat_is_fullscreen(app) ? CUI_WINDOW_FULLSCREEN : state;
 }
 
 bool cui_app_placement(cui_app *app, cui_window_placement *out) {

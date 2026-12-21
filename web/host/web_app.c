@@ -68,8 +68,9 @@ void cui_app_set_backdrop_opacity(cui_app *app, uint8_t opacity) { (void)app; (v
 uint8_t cui_app_backdrop_opacity(cui_app *app) { (void)app; return 0; }
 void cui_app_set_size(cui_app *app, int width, int height) { (void)app; (void)width; (void)height; }
 cui_vec2 cui_app_size(cui_app *app) { (void)app; return (cui_vec2){ web_content_width(0), web_content_height(0) }; }
-/* The page owns the window: nothing maximizes, minimizes, moves or restores it. */
+/* The page owns the window: nothing maximizes, minimizes, moves or restores it, or makes it fullscreen. */
 void cui_app_maximize(cui_app *app) { (void)app; }
+void cui_app_fullscreen(cui_app *app) { (void)app; }
 void cui_app_minimize(cui_app *app) { (void)app; }
 void cui_app_restore(cui_app *app) { (void)app; }
 cui_window_state cui_app_window_state(cui_app *app) { (void)app; return CUI_WINDOW_NORMAL; }
