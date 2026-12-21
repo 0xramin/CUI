@@ -743,18 +743,46 @@ bool cui_file_drag_active(cui_ctx *ui) { return ui->drag_hover; }
 
 void cui_input_text(cui_ctx *ui, const char *utf8) {
     if (!utf8) return;
-    const cui_input_event event = { .kind = CUI_INPUT_TEXT, .text = utf8 };
-    if (cui__input_handled(ui, &event)) return;
-    int n = (int)strlen(utf8);
-    if (ui->text_in_len + n >= (int)sizeof(ui->text_in)) return;
-    /* drop control characters; keys handle those */
-    for (int i = 0; i < n; i++) {
-        unsigned char c = (unsigned char)utf8[i];
-        if (c < 32 || c == 127) continue;
-        ui->text_in[ui->text_in_len++] = (char)c;
+    /* Drop ASCII control characters before delivering to an input hook or
+     * text_in; keys handle those (Wayland and X11 key lookup emit "\r", "\t",
+     * "\b", "\x1b", "\x7f" alongside cui_input_key). */
+    size_t len = 0, filtered = 0;
+    for (; utf8[len]; len++) {
+        unsigned char c = (unsigned char)utf8[len];
+        if (c >= 32 && c != 127) filtered++;
     }
-    ui->text_in[ui->text_in_len] = 0;
-    cui__poke(ui);
+    if (filtered == 0) return;
+    if (!ui->component_input.capture &&
+        ((size_t)ui->text_in_len >= sizeof(ui->text_in) ||
+         filtered >= sizeof(ui->text_in) - (size_t)ui->text_in_len)) return;
+
+    char stack_buf[256];
+    char *heap_buf = NULL;
+    const char *text = utf8;
+    if (filtered < len) {
+        char *dst = stack_buf;
+        if (filtered >= sizeof stack_buf) {
+            heap_buf = (char *)cui__alloc(ui, filtered + 1);
+            dst = heap_buf;
+        }
+        size_t pos = 0;
+        for (size_t i = 0; i < len; i++) {
+            unsigned char c = (unsigned char)utf8[i];
+            if (c >= 32 && c != 127) dst[pos++] = (char)c;
+        }
+        dst[pos] = 0;
+        text = dst;
+    }
+
+    const cui_input_event event = { .kind = CUI_INPUT_TEXT, .text = text };
+    if (!cui__input_handled(ui, &event) &&
+        (size_t)ui->text_in_len < sizeof(ui->text_in) &&
+        filtered < sizeof(ui->text_in) - (size_t)ui->text_in_len) {
+        memcpy(ui->text_in + ui->text_in_len, text, filtered + 1);
+        ui->text_in_len += (int)filtered;
+        cui__poke(ui);
+    }
+    cui__free(ui, heap_buf);
 }
 
 void cui_input_focus(cui_ctx *ui, bool focused) {

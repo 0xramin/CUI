@@ -51,7 +51,7 @@ An idle CUI app costs nothing: with no input and nothing animating, `cui_needs_r
 | `cui_input_mouse_leave(ui)` | The pointer left the window |
 | `cui_input_scroll(ui, dx, dy)` | In lines. Positive `dy` is the wheel moving up, toward the top of the content. Trackpads: pixels / 44 |
 | `cui_input_key(ui, key, down, mods)` | `CUI_KEY_*` and `CUI_MOD_SHIFT`, `CTRL`, `ALT`, `SUPER`. Send key repeats as additional presses |
-| `cui_input_text(ui, utf8)` | Typed characters after keyboard layout and IME processing |
+| `cui_input_text(ui, utf8)` | Typed characters after keyboard layout and IME processing (ASCII control characters `< 32` and `127` are stripped before hooks and text fields) |
 | `cui_input_focus(ui, focused)` | Window focus changes |
 
 ### Component input
