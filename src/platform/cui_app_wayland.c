@@ -772,7 +772,6 @@ static void cui__wl_keyboard_key(void *data, struct wl_keyboard *k, uint32_t ser
 
 static void cui__wl_keyboard_modifiers(void *data, struct wl_keyboard *k, uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) {
     cui__wl *w = data;
-    w->events++;
     (void)k; (void)serial;
     if (!w->xkb_state) return;
     xkb_state_update_mask(w->xkb_state, depressed, latched, locked, 0, 0, group);
@@ -782,6 +781,7 @@ static void cui__wl_keyboard_modifiers(void *data, struct wl_keyboard *k, uint32
     if (xkb_state_mod_name_is_active(w->xkb_state, XKB_MOD_NAME_ALT, XKB_STATE_MODS_EFFECTIVE) > 0) mods |= CUI_MOD_ALT;
     if (xkb_state_mod_name_is_active(w->xkb_state, XKB_MOD_NAME_LOGO, XKB_STATE_MODS_EFFECTIVE) > 0) mods |= CUI_MOD_SUPER;
     if (mods == w->mods) return;
+    w->events++;
     bool more = (mods & ~w->mods) != 0;
     w->mods = mods;
     cui_input_key(w->app->ui, CUI_KEY_NONE, more, mods);   /* a modifier on its own, as the X11 backend reports it */
