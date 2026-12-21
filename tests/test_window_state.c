@@ -324,7 +324,13 @@ static void test_fullscreen(cui_window_placement at, bool custom) {
             expect_placement(app, was.x, was.y, was.width, was.height, CUI_WINDOW_MAXIMIZED, "fullscreen from maximized");
             cui_app_restore(app);
             if (reach(app, CUI_WINDOW_MAXIMIZED, "restore from fullscreen to maximized")) {
+#ifdef __APPLE__   /* macOS fits it to the room there is at that moment, and the Dock comes and goes around a fullscreen */
+                cui_vec2 now = cui_app_size(app);
+                printf("  maximized at %.0fx%.0f before fullscreen, %.0fx%.0f after\n", maximized.x, maximized.y, now.x, now.y);
+                expect(close_to(now.x, maximized.x) && now.y > size.y + 1, "restore from fullscreen to maximized: larger than normal");
+#else
                 expect_exact_size(app, (int)maximized.x, (int)maximized.y, "restore from fullscreen to maximized");
+#endif
                 expect_placement(app, was.x, was.y, was.width, was.height, CUI_WINDOW_MAXIMIZED, "restore from fullscreen to maximized");
             }
         }
