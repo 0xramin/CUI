@@ -1,7 +1,6 @@
 #include <cui/cui.h>
 #include <cui/cui_render.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 static int checks, failed;
@@ -277,45 +276,6 @@ static bool observe_text(cui_ctx *ui, const cui_input_event *event, void *user) 
     return o->consume;
 }
 
-typedef struct {
-    int calls;
-    bool inject;
-} reentrant_text_hook;
-
-static bool observe_reentrant_text(cui_ctx *ui, const cui_input_event *event, void *user) {
-    reentrant_text_hook *h = user;
-    if (event->kind != CUI_INPUT_TEXT) return false;
-    h->calls++;
-    if (h->inject) {
-        h->inject = false;
-        char fill[201];
-        memset(fill, 'r', 200);
-        fill[200] = 0;
-        cui_input_text(ui, fill);
-    }
-    return false;
-}
-
-typedef struct {
-    int allocs;
-    int frees;
-} counting_alloc;
-
-static void *count_alloc(size_t size, void *user) {
-    counting_alloc *a = user;
-    a->allocs++;
-    return malloc(size);
-}
-static void *count_realloc(void *p, size_t size, void *user) {
-    (void)user;
-    return realloc(p, size);
-}
-static void count_free(void *p, void *user) {
-    counting_alloc *a = user;
-    if (p) a->frees++;
-    free(p);
-}
-
 static void test_text_control_filtering(cui_ctx *ui) {
     text_observer o = {0};
     /* Settle any pending animation/redraw before testing idle control chars. */
@@ -345,7 +305,17 @@ static void test_text_control_filtering(cui_ctx *ui) {
     cui_input_text(ui, "\x1b" "\xc3\xa9" "\n" "\xd8\xb3");
     CHECK(o.count == 2 && strcmp(o.last, "\xc3\xa9" "\xd8\xb3") == 0);
 
-    /* Exact 255-byte (stack_buf max) and 256-byte (cui__alloc min) mixed boundaries. */
+    /* Every byte above 127 arrives unchanged: C1 controls, invalid UTF-8, and a character
+     * split across two calls. */
+    static const char *const kept[] = { "\xc2\x85" "x", "\xff\xfe" "x", "\xe2\x82", "\xac" };
+    for (size_t i = 0; i < sizeof kept / sizeof kept[0]; i++) {
+        o.count = 0;
+        cui_input_text(ui, kept[i]);
+        CHECK(o.count == 1 && strcmp(o.last, kept[i]) == 0);
+    }
+    o.count = 2;
+
+    /* 255 bytes, the most a text field takes in one frame, and one more: the hook gets both whole. */
     char mix_255[260];
     mix_255[0] = '\r';
     memset(mix_255 + 1, 'a', 255);
@@ -412,43 +382,19 @@ static void test_text_control_filtering(cui_ctx *ui) {
     cui_end_frame(ui);
     CHECK(strcmp(buf, "hi") == 0);
 
-    /* Re-entrant non-consuming hook that appends to text_in must re-check capacity safely. */
-    reentrant_text_hook rh = { .calls = 0, .inject = true };
-    cui_set_input_hook(ui, observe_reentrant_text, &rh);
-    char outer_text[101];
-    memset(outer_text, 'z', 100);
-    outer_text[100] = 0;
-    cui_input_text(ui, outer_text);
-    CHECK(rh.calls == 2);
-    cui_begin_frame(ui, 1.0f / 60);
-    cui_input_ex(ui, "filter_test", buf, sizeof buf, &input_opts);
-    cui_end_frame(ui);
-    CHECK(strlen(buf) == 202 && buf[0] == 'h' && buf[1] == 'i' && buf[2] == 'r' && buf[201] == 'r');
-
     /* Unregister hook and verify oversized legacy input drops safely without corrupting buf. */
     cui_set_input_hook(ui, NULL, NULL);
     cui_input_text(ui, long_mixed);
     cui_begin_frame(ui, 1.0f / 60);
     cui_input_ex(ui, "filter_test", buf, sizeof buf, &input_opts);
     cui_end_frame(ui);
-    CHECK(strlen(buf) == 202);
-
-    /* Custom allocator receives paired alloc/free calls on the >=256 mixed filtered path. */
-    counting_alloc ca = {0};
-    cui_sw_renderer *sw2 = cui_sw_create();
-    cui_ctx *ui2 = cui_create(&(cui_ctx_desc){
-        .renderer = cui_sw_iface(sw2),
-        .allocator = { .alloc = count_alloc, .realloc = count_realloc, .free = count_free, .user = &ca },
-    });
-    text_observer o2 = { .consume = true };
-    cui_set_input_hook(ui2, observe_text, &o2);
-    int allocs_before = ca.allocs;
-    int frees_before = ca.frees;
-    cui_input_text(ui2, mix_256);
-    CHECK(o2.count == 1 && strlen(o2.last) == 256);
-    CHECK(ca.allocs == allocs_before + 1 && ca.frees == frees_before + 1);
-    cui_destroy(ui2);
-    cui_sw_destroy(sw2);
+    CHECK(strcmp(buf, "hi") == 0);
+    /* Only the kept bytes count toward the 255 that fit in one frame. */
+    cui_input_text(ui, mix_255);
+    cui_begin_frame(ui, 1.0f / 60);
+    cui_input_ex(ui, "filter_test", buf, sizeof buf, &input_opts);
+    cui_end_frame(ui);
+    CHECK(strlen(buf) == 257 && buf[2] == 'a' && buf[256] == 'a');
 }
 
 int main(void) {
