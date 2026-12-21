@@ -248,8 +248,12 @@ CUI_API bool cui_app_is_software(cui_app *app);
  * window thread alone, and values outside 1 to 32 are clamped. Default: the number of cores,
  * up to 8. Does nothing when OpenGL or a GPU API draws. Call on the window thread. */
 CUI_API void cui_app_set_sw_threads(cui_app *app, int threads);
-/* HWND, NSWindow*, X11 Window (cast to uintptr_t), SDL_Window* or GLFWwindow*. */
+/* HWND, NSWindow*, X11 Window (cast to uintptr_t), Wayland wl_surface*, SDL_Window* or GLFWwindow*. */
 CUI_API void *cui_app_native_window(cui_app *app);
+/* The connection that window belongs to, for X11 and Wayland calls of your own: the Display * of
+ * the X11 backend or the wl_display * of the Wayland one. It stays the app's: do not close it.
+ * NULL everywhere else; SDL and GLFW give theirs through their own calls. */
+CUI_API void *cui_app_native_display(cui_app *app);
 /* Name of the active backend: "win32", "cocoa", "x11", "sdl2", "glfw". */
 CUI_API const char *cui_app_backend(cui_app *app);
 

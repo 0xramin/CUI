@@ -1621,6 +1621,7 @@ void cui__plat_set_size(cui_app *app, int width, int height) {
 }
 
 void *cui__plat_native(cui_app *app) { return cui__wl_of(app)->surface; }
+void *cui__plat_native_display(cui_app *app) { return cui__wl_of(app)->dpy; }
 
 cui_x11_window *cui__plat_x11_window(cui_app *app) {
     cui__wl *w = cui__wl_of(app);

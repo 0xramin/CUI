@@ -228,6 +228,7 @@ void cui__plat_metrics(cui_app *app, float *w, float *h, float *scale, int *fb_w
 void cui__plat_set_title(cui_app *app, const char *title) { SDL_SetWindowTitle(cui__s(app)->win, title); }
 void cui__plat_set_size(cui_app *app, int w, int h) { SDL_SetWindowSize(cui__s(app)->win, w, h); }
 void *cui__plat_native(cui_app *app) { return cui__s(app)->win; }
+void *cui__plat_native_display(cui_app *app) { (void)app; return NULL; }
 
 static cui_key cui__sdl_key(SDL_Keycode k) {
     if (k >= SDLK_a && k <= SDLK_z) return (cui_key)(CUI_KEY_A + (k - SDLK_a));

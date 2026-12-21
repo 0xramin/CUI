@@ -240,6 +240,7 @@ void cui_app_set_sw_threads(cui_app *app, int threads) {
     if (app && app->sw) cui_sw_set_threads(app->sw, threads);
 }
 void *cui_app_native_window(cui_app *app) { app = cui__app_or_current(app); return app ? cui__plat_native(app) : NULL; }
+void *cui_app_native_display(cui_app *app) { app = cui__app_or_current(app); return app ? cui__plat_native_display(app) : NULL; }
 const char *cui_app_backend(cui_app *app) { (void)app; return cui__plat_name(); }
 
 void cui_app_set_title(cui_app *app, const char *title) {

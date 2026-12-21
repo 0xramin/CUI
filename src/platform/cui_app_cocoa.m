@@ -522,6 +522,7 @@ void cui__plat_set_size(cui_app *app, int w, int h) {
 }
 
 void *cui__plat_native(cui_app *app) { return (__bridge void *)cui__p(app).window; }
+void *cui__plat_native_display(cui_app *app) { (void)app; return NULL; }
 
 void cui__plat_wait(cui_app *app, double timeout) {
     @autoreleasepool {

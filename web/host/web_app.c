@@ -79,6 +79,7 @@ bool cui_app_placement(cui_app *app, cui_window_placement *out) { (void)app; (vo
 bool cui_app_is_software(cui_app *app) { (void)app; return true; }
 void cui_app_set_sw_threads(cui_app *app, int threads) { (void)app; (void)threads; }
 void *cui_app_native_window(cui_app *app) { (void)app; return NULL; }
+void *cui_app_native_display(cui_app *app) { (void)app; return NULL; }
 const char *cui_app_backend(cui_app *app) { (void)app; return "web"; }
 bool cui_app_file_dialog(cui_app *app, const cui_file_dialog_opts *opts, char *out, size_t cap) { (void)app; (void)opts; (void)out; (void)cap; return false; }
 bool cui_app_open_url(const char *url) { (void)url; return false; }

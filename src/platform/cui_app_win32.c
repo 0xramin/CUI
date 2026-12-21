@@ -1508,6 +1508,7 @@ void cui__plat_set_size(cui_app *app, int width, int height) {
 }
 
 void *cui__plat_native(cui_app *app) { return cui__w(app)->hwnd; }
+void *cui__plat_native_display(cui_app *app) { (void)app; return NULL; }
 
 void cui__plat_wake(cui_app *app) {
     PostMessageW(cui__w(app)->hwnd, WM_NULL, 0, 0);

@@ -241,6 +241,17 @@ static void not_supported(void) {
     wm_supports_fullscreen(true);
 }
 
+/* Not about fullscreen: an app's own calls on the window need the backend's connection. */
+static void native_display(void) {
+    cui_app *app = open_app(CUI_WINDOW_NORMAL, false, false);
+    if (!app) return;
+    Display *dpy = cui_app_native_display(app);
+    XWindowAttributes at;
+    expect(dpy && dpy != wm.dpy && XGetWindowAttributes(dpy, (Window)(uintptr_t)cui_app_native_window(app), &at) &&
+           at.width == 400 && (at.your_event_mask & KeyPressMask), "the window and its display answer an Xlib call");
+    cui_app_destroy(app);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     if (!wm_start()) {
@@ -251,6 +262,7 @@ int main(void) {
     open_fullscreen();
     fixed_size();
     not_supported();
+    native_display();
     XCloseDisplay(wm.dpy);
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

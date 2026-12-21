@@ -142,7 +142,7 @@ Win32 software windows created with `cui_app_create_with_backdrop` keep their na
 cui_app_run(&(cui_app_desc){ .title = "Workspace", .custom_title_bar = true }, frame, NULL);
 ```
 
-`cui_app_native_window` returns the system's handle (an `HWND`, an `NSWindow *`, an X11 `Window`, an `SDL_Window *` or a `GLFWwindow *`) for the things CUI does not wrap, such as a window icon or a system tray entry. `cui_app_backend` names the backend in use.
+`cui_app_native_window` returns the system's handle (an `HWND`, an `NSWindow *`, an X11 `Window`, a Wayland `wl_surface *`, an `SDL_Window *` or a `GLFWwindow *`) for the things CUI does not wrap, such as a window icon or a system tray entry. An X11 or Wayland call also needs the connection the window belongs to: `cui_app_native_display` returns the X11 backend's `Display *` or the Wayland backend's `wl_display *`, which must stay open, and `NULL` everywhere else. `cui_app_backend` names the backend in use.
 
 File dialogs, opening links and screenshots are in [Getting started](getting-started.md#7-files-and-links).
 

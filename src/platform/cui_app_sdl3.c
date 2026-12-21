@@ -334,6 +334,7 @@ void cui__plat_set_size(cui_app *app, int w, int h) {
     SDL_SetWindowSize(s->win, cui__sdl3_round((float)w * k), cui__sdl3_round((float)h * k));
 }
 void *cui__plat_native(cui_app *app) { return cui__s3(app)->win; }
+void *cui__plat_native_display(cui_app *app) { (void)app; return NULL; }
 
 static cui_key cui__sdl3_key(SDL_Keycode k) {
     if (k >= SDLK_A && k <= SDLK_Z) return (cui_key)(CUI_KEY_A + (k - SDLK_A));
