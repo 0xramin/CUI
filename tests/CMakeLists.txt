@@ -147,6 +147,18 @@ if(CUI_WITH_APP)
     endif()
     set_tests_properties(cui_test_app_screenshot PROPERTIES SKIP_RETURN_CODE 77)
 
+    if(CUI_BACKEND MATCHES "^(win32|cocoa|x11|wayland|sdl2|sdl3|glfw)$")
+        add_executable(cui_test_app_software test_app_software.c)
+        target_link_libraries(cui_test_app_software PRIVATE cui::cui)
+        if(CUI_XVFB_RUN AND NOT CUI_BACKEND STREQUAL "wayland")
+            # -noreset: the test opens one window after another (see cui_test_app_events)
+            add_test(NAME cui_test_app_software COMMAND ${CUI_XVFB_RUN} -a -s -noreset $<TARGET_FILE:cui_test_app_software>)
+        else()
+            add_test(NAME cui_test_app_software COMMAND cui_test_app_software)
+        endif()
+        set_tests_properties(cui_test_app_software PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+    endif()
+
     if(CUI_BACKEND MATCHES "^(win32|x11)$" OR
        (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CUI_BACKEND MATCHES "^(wayland|sdl2|sdl3|glfw)$"))
         add_executable(cui_test_app_events test_app_events.c)
