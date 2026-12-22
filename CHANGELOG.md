@@ -14,6 +14,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - macOS: `custom_title_bar` and `cui_app_set_custom_title_bar` hide the system's title bar, and `cui_title_bar` takes its place beside the system's window buttons. See [Your own title bar](docs/apps.md#your-own-title-bar). A platform layer of your own can tell the bar about such buttons with `system_buttons` in `cui_window_frame` ([#302](https://github.com/yappologistic/CUI/issues/302), [#303](https://github.com/yappologistic/CUI/pull/303)).
 - macOS: window backdrops. `cui_app_create_with_backdrop`, `cui_app_run_with_backdrop` and `cui_app_set_backdrop` show the system's window, sidebar and popover materials, a blur or a translucent background there too. See [Window backgrounds](docs/platform.md#window-backgrounds) ([#318](https://github.com/yappologistic/CUI/issues/318), [#319](https://github.com/yappologistic/CUI/pull/319)).
 - Color picker: a field with the hex value, to type or paste a color as `#7747ff`, `7747FF` or `#74f`. The gradient editor and the property grid use the same picker, so they have it too ([#278](https://github.com/yappologistic/CUI/pull/278), [#277](https://github.com/yappologistic/CUI/issues/277)).
+- `cui_theme.spacing` scales the gaps and padding inside buttons and property inspectors. Two-column inspector rows now follow `control_md`. See [Button and inspector spacing](docs/theming.md#button-and-inspector-spacing) ([#242](https://github.com/yappologistic/CUI/pull/242), [#205](https://github.com/yappologistic/CUI/issues/205)).
 
 ### Changed
 
