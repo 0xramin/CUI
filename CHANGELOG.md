@@ -68,6 +68,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - Card stack: a thrown card no longer shows again for a frame, and it fades out while a new card fades in at the back. Cards beyond `visible` take no clicks, Tab, the focus and the keys stay on the top card, also when the covered ones hold a focus scope, and a drag that is interrupted, by the pointer leaving the window, a disabled stack or another page, throws nothing. See [Image compare and card stack](docs/components-more.md#image-compare-and-card-stack) ([#328](https://github.com/yappologistic/CUI/pull/328), [#326](https://github.com/yappologistic/CUI/issues/326)).
 - Card stack: the docs name the radius that content needs to fill a card, 18, and the gallery uses it. With 25, the card showed in the corners. See [Image compare and card stack](docs/components-more.md#image-compare-and-card-stack) ([#329](https://github.com/yappologistic/CUI/pull/329), [#327](https://github.com/yappologistic/CUI/issues/327)).
 - Color picker: its field is as tall as the theme's `control_md`, like the other fields. It was always 36 points.
+- Menus grow with their contents up to the space inside the window margins instead of stopping at 420 points, and scroll inside the panel when the rows are taller. The wheel scrolls a long menu, Up and Down keep the highlighted row in view, and short menus keep their content-sized panel and existing spacing ([#240](https://github.com/yappologistic/CUI/pull/240)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 
