@@ -45,6 +45,7 @@ cui_app_destroy(app);
 | `app_id` | Linux: the name of the app's `.desktop` file without ".desktop", such as "org.example.Notes", so the desktop shows the app's name and icon for the window. See [Your app's name and icon on Linux](getting-started.md#your-apps-name-and-icon-on-linux). |
 | `placement` | Where to open: a placement saved with `cui_app_placement`, so the window reopens with the size, place and maximized state it had. See [Reopen where it was](#reopen-where-it-was). |
 | `custom_title_bar` | The app draws the title bar with `cui_title_bar` instead of the system. See [Your own title bar](#your-own-title-bar). |
+| `load_system_cjk` | Load the system's Chinese, Japanese and Korean font as a fallback. Off by default, as it takes 17 to 20 MB of memory. See [Text in other languages](integration.md#text-in-other-languages). |
 | `fullscreen` | Open fullscreen, as `cui_app_fullscreen` does; `width` and `height`, or `placement`, are what the window goes back to. See [Fullscreen](#fullscreen). |
 
 ## The window
