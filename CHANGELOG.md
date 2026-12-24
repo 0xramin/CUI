@@ -62,6 +62,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 
 ### Fixed
 
+- macOS: a fixed-size window answers `CUI_WINDOW_NORMAL` from `cui_app_window_state`; it answered maximized, as AppKit counts every window that cannot be resized as zoomed. `cui_app_placement` now saves where the user moved it, instead of the place it opened at.
 - Web preview: the demo apps run in the software renderer again, which the page also uses where WebGL2 is missing. A preview painted before the app had built its first frame, and the page showed an `IndexSizeError` instead of the app ([#228](https://github.com/yappologistic/CUI/pull/228)).
 - Windows drawn by the software renderer, and OpenGL windows with `no_vsync`, build their first frame right away. They waited one refresh period first, about 17 ms at 60 Hz ([#233](https://github.com/yappologistic/CUI/pull/233)).
 - Apps built for the browser can call `cui_app_maximize`, `cui_app_minimize`, `cui_app_restore`, `cui_app_window_state`, `cui_app_set_position` and `cui_app_placement`, which used to stop the web build with undefined symbols. The page owns the window, so they do nothing and report a normal window ([#236](https://github.com/yappologistic/CUI/issues/236)).

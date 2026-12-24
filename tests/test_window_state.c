@@ -399,4 +399,16 @@ static void test_fullscreen(cui_window_placement at, bool custom) {
         }
         cui_app_destroy(app);
     }
+
+    /* a fixed-size window that never was fullscreen: normal, and where it was moved to is saved */
+    desc.fullscreen = false;
+    app = cui_app_create(&desc);
+    expect(app != NULL, "fixed size: window created");
+    if (!app) return;
+    if (reach(app, CUI_WINDOW_NORMAL, "fixed size") && strict) {
+        cui_app_set_position(app, at.x + 30, at.y + 20);
+        settle(app, 0.3);
+        expect_placement(app, at.x + 30, at.y + 20, at.width, at.height, CUI_WINDOW_NORMAL, "fixed size, moved");
+    }
+    cui_app_destroy(app);
 }
