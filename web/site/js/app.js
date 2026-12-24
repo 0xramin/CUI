@@ -1072,7 +1072,7 @@ function viewItem(id, sec) {
         next ? h('a', { class: 'icon-btn framed', href: `#/c/${next.id}`, title: `Next: ${next.title}`, 'aria-label': `Next: ${next.title}`, html: I.arrow }) : h('span', { class: 'icon-btn framed disabled', html: I.arrow }))),
     it.apis.length ? h('div', { class: 'api-line' },
       h('span', { class: 'api-label' }, it.apis.length > 1 ? 'Functions' : 'Function'),
-      it.apis.slice(0, 8).map((a) => h('button', { class: 'api', title: `Copy ${a}`, onclick: () => copy(a, `${a} copied`) }, a))) : null);
+      it.apis.map((a) => h('button', { class: 'api', title: `Copy ${a}`, onclick: () => copy(a, `${a} copied`) }, a))) : null);
   const secs = [];
   const section = (sid, title, ...kids) => {
     const el = h('section', { class: 'item-sec', id: `s-${sid}` },
@@ -1407,7 +1407,7 @@ function route() {
   renderNav($('#filter').value);
   const it = kind === 'c' && CAT.items[decodeURIComponent(id.split('/')[0])];
   const gd = kind === 'guide' && CAT.guides.find((g) => g.id === (id || 'getting-started').split('/')[0]);
-  document.title = it ? `${it.title} · CUI` : gd ? `${gd.title} · CUI` : kind === 'components' ? 'Components · CUI' : kind === 'changelog' ? 'Changelog · CUI' : kind === 'showcase' ? 'Showcase · CUI' : kind === 'apps' ? 'Apps · CUI' : kind === 'reference' ? 'Function reference · CUI'
+  document.title = it ? `${it.title} · CUI` : gd ? `${gd.title} · CUI` : kind === 'components' ? 'Components · CUI' : kind === 'changelog' ? 'Changelog · CUI' : kind === 'showcase' ? 'Showcase · CUI' : kind === 'accents' ? 'Accents · CUI' : kind === 'apps' ? 'Apps · CUI' : kind === 'reference' ? 'Function reference · CUI'
     : kind === 'app' && CAT.apps.find((a) => a.id === id) ? `${CAT.apps.find((a) => a.id === id).title} app · CUI` : kind && kind !== 'home' ? 'CUI' : 'CUI: native UI components for C';
 }
 let lastRoute = '';

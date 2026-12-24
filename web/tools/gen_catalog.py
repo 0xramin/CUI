@@ -601,6 +601,9 @@ API_OWNERS = {
     "cui_input": "text-field", "cui_search": "text-field",
 }
 
+# functions an example happens to call that a guide explains, not the page of the example
+GUIDE_APIS = {"cui_app_run", "cui_spacer", "cui_push_id_int", "cui_pop_id"}
+
 def api_owners(items):
     """The items each api belongs to: the ones whose id shares the most words
     with its name (Button owns cui_button; Text only mentions it). Ties share it.
@@ -611,6 +614,7 @@ def api_owners(items):
         for a in it["apis"]: mentions.setdefault(a, []).append(it["id"])
     owners = {}
     for a, ids in mentions.items():
+        if a in GUIDE_APIS: continue
         if a in API_OWNERS and API_OWNERS[a] in items:
             owners[a] = {API_OWNERS[a]}
             continue
@@ -949,7 +953,8 @@ def component_pages():
         if lead is not None and s["body"][lead].strip()[0] not in "<|-#`*":
             end = lead
             while end < len(s["body"]) and s["body"][end].strip(): end += 1
-            summary = re.sub(r"[`*]", "", " ".join(l.strip() for l in s["body"][lead:end]))
+            summary = re.sub(r"\[([^\[\]]+)\]\([^)]+\)", r"\1", " ".join(l.strip() for l in s["body"][lead:end]))   # plain text: a link is its label
+            summary = re.sub(r"[`*]", "", summary)
             body_html, found, statics = md_to_html(s["body"][:lead] + s["body"][end:], anchors, srcs)
             scenes_for = found or NO_IMAGE.get(s["title"]) or (group_scenes.get(s["group"]) if s["group"] else None) or []
             scenes_for = [x for x in PREPEND.get(s["title"], []) + scenes_for + EXTRA_FOR.get(s["title"], []) if x in srcs]
