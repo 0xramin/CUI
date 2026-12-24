@@ -214,6 +214,11 @@ const staticThumb = (img) => {
   img.dataset.state = `${dark ? 1 : 0}:-1`;
   return true;
 };
+// a docs image in the theme in use; an image with no dark version stays light
+const docImage = (src) => {
+  const file = src.replace('images/', ''), light = CAT.shots.includes(file) && !CAT.shots.includes(`${file}-dark`);
+  return `${src}${isDark() && !light ? '-dark' : ''}.png`;
+};
 const thumb = (name, module = 'scenes') => {
   const img = h('img', { alt: '', 'data-thumb': name || '', 'data-module': module, loading: 'lazy', decoding: 'async' });
   if (!staticThumb(img)) loadThumb(img);
@@ -1117,7 +1122,7 @@ function viewItem(id, sec) {
     const det = h('details', { class: 'shots' }, h('summary', {}, `Screenshots`, h('span', { class: 'n' }, String(figs.length)),
       h('span', { class: 'shots-note' }, 'The static images the docs use. The preview above is the same thing, live.')), figs);
     // theme-aware like the rest of the page; loaded only when opened
-    const load = () => det.querySelectorAll('img[data-src]').forEach((img) => { delete img.dataset.retry; img.src = `${img.dataset.src}${isDark() ? '-dark' : ''}.png`; });
+    const load = () => det.querySelectorAll('img[data-src]').forEach((img) => { delete img.dataset.retry; img.src = docImage(img.dataset.src); });
     det.addEventListener('toggle', () => { if (det.open) load(); });
     det.reload = () => { if (det.open) load(); };
     section('screenshots', 'Screenshots', det).querySelector('h2').classList.add('hidden');
@@ -1166,7 +1171,7 @@ function viewGuide(id, sec) {
   body.querySelectorAll('pre.code code').forEach((c) => { c.innerHTML = highlight(c.textContent); });
   addCopy(body);
   body.querySelectorAll('img[data-src]').forEach((img) => {
-    img.src = `${img.dataset.src}${isDark() ? '-dark' : ''}.png`;
+    img.src = docImage(img.dataset.src);
     img.onerror = () => { if (!img.dataset.retry) { img.dataset.retry = 1; img.src = `${img.dataset.src}.png`; } };
   });
   const toc = g.sections.length > 2 ? h('nav', { class: 'toc', 'aria-label': 'On this page' }, h('div', { class: 'toc-title' }, 'On this page'),
