@@ -26,8 +26,10 @@
 /* AppKit animates into and out of fullscreen and ignores requests meanwhile */
 @property (nonatomic, assign) BOOL animating;
 @property (nonatomic, assign) BOOL wantsFull;     /* where the animation goes, or where to go after it */
+@property (nonatomic, assign) int failures;       /* times in a row AppKit did not carry out a fullscreen change */
 - (void)noteNormal;
 - (BOOL)zoomed;
+- (BOOL)isFull;
 @end
 
 static void *cui__mac_libgl;
@@ -280,11 +282,28 @@ void cui__plat_wake(cui_app *app) {
 - (void)windowWillExitFullScreen:(NSNotification *)n { (void)n; self.animating = YES; self.wantsFull = NO; }
 - (void)windowDidEnterFullScreen:(NSNotification *)n { (void)n; [self fullscreenSettled]; }
 - (void)windowDidExitFullScreen:(NSNotification *)n { (void)n; [self fullscreenSettled]; }
-- (void)windowDidFailToEnterFullScreen:(NSWindow *)w { (void)w; self.wantsFull = NO; [self fullscreenSettled]; }
-- (void)windowDidFailToExitFullScreen:(NSWindow *)w { (void)w; self.wantsFull = YES; [self fullscreenSettled]; }
+- (void)windowDidFailToEnterFullScreen:(NSWindow *)w { (void)w; [self fullscreenFailed]; }
+- (void)windowDidFailToExitFullScreen:(NSWindow *)w { (void)w; [self fullscreenFailed]; }
+- (BOOL)isFull { return (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0; }
+/* AppKit refuses while the display still shows another animation, such as a window that was closed on
+ * its way out of fullscreen. Ask again for about five seconds, then stay as the window is. */
+- (void)fullscreenFailed {
+    if (self.failures++ >= 20) {
+        self.wantsFull = self.isFull;
+        [self fullscreenSettled];
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 4), dispatch_get_main_queue(), ^{
+        if (!self.window) return;
+        if (self.wantsFull == self.isFull) { [self fullscreenSettled]; return; }   /* asked to turn round meanwhile */
+        self.animating = NO;   /* the notification sets it again, if AppKit starts */
+        [self.window toggleFullScreen:nil];
+    });
+}
 - (void)fullscreenSettled {
     self.animating = NO;
-    BOOL full = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    self.failures = 0;
+    BOOL full = self.isFull;
     if (!full && !self.wantsFull && self.app->desc.fixed_size) {   /* as cui__plat_set_fullscreen found it */
         self.window.styleMask &= ~NSWindowStyleMaskResizable;
         self.window.collectionBehavior &= ~NSWindowCollectionBehaviorFullScreenPrimary;
@@ -294,7 +313,7 @@ void cui__plat_wake(cui_app *app) {
     cui__mac_wake();
     if (full != self.wantsFull)   /* asked to turn round during the animation: once AppKit is done with it */
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (self.window && !self.animating && self.wantsFull != ((self.window.styleMask & NSWindowStyleMaskFullScreen) != 0))
+            if (self.window && !self.animating && self.wantsFull != self.isFull)
                 [self.window toggleFullScreen:nil];
         });
 }
@@ -564,7 +583,7 @@ void cui__plat_set_fullscreen(cui_app *app, bool on) {
 
 bool cui__plat_is_fullscreen(cui_app *app) {
     CUIPlat *p = cui__p(app);
-    return p.animating ? p.wantsFull : (p.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    return p.animating ? p.wantsFull : p.isFull;
 }
 
 cui_window_state cui__plat_window_state(cui_app *app) {
