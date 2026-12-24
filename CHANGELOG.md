@@ -98,6 +98,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - Tag input: removing a tag with Backspace or its close button keeps the tags beyond the 64 the field shows, and the other tags stay as written ([#170](https://github.com/yappologistic/CUI/pull/170)).
 - `cui_wants_keyboard` is true while a text field has the focus also when the app asks before that field is built in the frame, so a one-key shortcut checked at the top of the frame no longer fires while the user types in it ([#150](https://github.com/yappologistic/CUI/pull/150)).
 - An installed CUI whose headers go somewhere other than `include` (`-DCMAKE_INSTALL_INCLUDEDIR=headers`) records that directory in its CMake package, so `find_package(cui)` finds `cui/cui.h` ([#135](https://github.com/yappologistic/CUI/pull/135)).
+- Docs site: the [Platforms](docs/platform.md) guide is on it, an address with a `#section` opens that section, pages do not scroll sideways on phones, and functions, links and bold text that hold code show as they should.
 
 ## 2026-11-25 · 1.5: phones, GPU renderers and many fixes
 
