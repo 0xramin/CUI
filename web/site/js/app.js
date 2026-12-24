@@ -589,7 +589,7 @@ function installBlock() {
 const FACTS = [
   ['0.1 to 0.25 ms a frame', 'A full screen builds, lays out and paints in a fraction of a millisecond. An idle app uses no CPU.'],
   ['About 250 KB', 'That is a complete app, window and fonts included. CUI draws its own components, so there is no browser, no runtime and no dependency to ship.'],
-  ['Win32, Cocoa and X11', 'Or SDL2 and GLFW, drawn with OpenGL or the software renderer. The core only emits triangles, so your own renderer works too.'],
+  ['Win32, Cocoa, X11 and Wayland', 'Or SDL2, SDL3 and GLFW, drawn with OpenGL or the software renderer. The core only emits triangles, so your own renderer works too.'],
   ['Keyboard and reduced motion', 'Controls take Tab, Enter, Space and the arrow keys, and each component page lists its keys. Every animation has a reduced motion path, and text meets 4.5:1 contrast.'],
 ];
 const ART = 'img/tetons.jpg';
@@ -606,7 +606,7 @@ const C_LOGO = `<svg class="c-logo" viewBox="-14 -14 388 432" role="img" aria-la
 </g></svg>`;
 // the landing page: the hero's controls, the showcase, the bento and the
 // playground are all the library itself, compiled to WebAssembly
-const STRIP = [['~190', 'components'], ['~250 KB', 'a complete app'], ['< 0.25 ms', 'per frame'], ['Win · Mac · Linux · Web', 'one C99 codebase'], ['0', 'dependencies']];
+const STRIP = [['~210', 'components'], ['~250 KB', 'a complete app'], ['< 0.25 ms', 'per frame'], ['Win · Mac · Linux · Web', 'one C99 codebase'], ['0', 'dependencies']];
 const SHOWCASE = [['stage-mosaic', 'Overview', 'layers'], ['app-chrome', 'Editor', 'window'], ['hero-data', 'Data', 'table'],
                   ['hero-plan', 'Planning', 'kanban'], ['hero-ai', 'Assistant', 'message'], ['hero-charts', 'Charts', 'chart']];
 const BENTO = [
@@ -912,10 +912,7 @@ function siteFooter() {
 
 // components added in the latest round; their cards and sidebar rows say "New".
 // Keep this to recent additions: drop ids from here once they have settled in.
-const NEW = new Set(['status-tag', 'ratio-slider', 'gradient-slider', 'step-slider', 'palette-strip', 'aspect-ratio-picker',
-                     'option-field-with-action', 'seed-field', 'grouped-toolbar', 'format-bar', 'live-cursors', 'canvas-controls',
-                     'result-card', 'selection-bar', 'voice-waveform', 'voice-recorder', 'voice-note', 'voice-session',
-                     'pattern-meter', 'veil', 'dither-spinners', 'status-spinner', 'skeleton-group'].filter((id) => CAT.items[id]));
+const NEW = new Set(['board', 'title-bar'].filter((id) => CAT.items[id]));
 const newBadge = (id, cls = 'new-badge') => (NEW.has(id) ? h('span', { class: cls, title: 'Recently added' }, 'New') : null);
 
 // the query part of a hash: #/components?q=grid&cat=charts
