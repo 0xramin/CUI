@@ -25,7 +25,7 @@ If you want an overlay inside a game engine, Dear ImGui has many more backends a
 
 ## How is it different from Qt, GTK or wxWidgets?
 
-Those keep a tree of widgets, and they are far more mature. They have screen reader support, complete input-method support, printing, and many years of use. CUI has none of those. What CUI offers instead is size (a complete app is about 250 KB, with nothing to install), a C API with no code generation, and components that are designed together.
+Those keep a tree of widgets, and they are far more mature. They have screen reader support, complete input-method support, printing, and many years of use. CUI has none of those. What CUI offers instead is size (a complete app is about 270 KB, with nothing to install), a C API with no code generation, and components that are designed together.
 
 ## What can it not do?
 
@@ -47,7 +47,7 @@ Most of it is written by AI models under the maintainer's direction. Every commi
 
 ## How small is it, really?
 
-`examples/hello`, a window with a few components, is about 250 KB on Linux as a stripped executable, with the fonts and icons inside. The whole library with every component is about 1,130 KB. An app carries only the components it calls, provided it is linked the way [Getting started](getting-started.md) shows. CI builds the guide's commands and fails if the result grows past its limit.
+`examples/hello`, a window with a few components, is about 270 KB on Linux as a stripped executable, with the fonts and icons inside. The whole library with every component is about 1,300 KB. An app carries only the components it calls, provided it is linked the way [Getting started](getting-started.md) shows. CI builds the guide's commands and fails if the result grows past its limit.
 
 ## Does it work from C++?
 

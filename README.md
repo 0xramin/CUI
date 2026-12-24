@@ -40,7 +40,7 @@ CUI is an immediate-mode UI library written in C99. You describe the screen with
 
 - **About 210 components**, from buttons and text fields to a data grid, charts, a code editor and docking panels.
 - **No dependencies.** One CMake target, or two files (`cui.h` and `cui.c`) dropped into your project.
-- **Small.** A complete app, window, fonts and all, is about 250 KB. There is no browser or runtime inside.
+- **Small.** A complete app, window, fonts and all, is about 270 KB. There is no browser or runtime inside.
 - **MIT licensed.**
 
 ## Try it first
@@ -104,7 +104,7 @@ How it sits beside the libraries you may know:
 
 - **Dear ImGui and Nuklear** are also immediate-mode. They are aimed mostly at tools and debug panels inside a program that already has a renderer. CUI uses the same model for the app itself: it opens the window, and its components come with the things end users expect, such as full text editing, animation, light and dark themes and right-to-left layouts.
 - **Qt, GTK and wxWidgets** keep a tree of widgets for you and are far more mature. They have screen reader support, complete input-method support and years of use behind them. If you need those today, use one of them.
-- **Electron and web views** ship a browser with your app. CUI ships about 250 KB.
+- **Electron and web views** ship a browser with your app. CUI ships about 270 KB.
 
 CUI is a good fit for a desktop tool, an editor, a dashboard or a game's interface written in C or C++, where you want it small and want it to look finished without designing every control. Read [Limitations](#limitations) before you decide.
 
@@ -296,15 +296,15 @@ Colors are named tokens (`CUI_COLOR_SURFACE`, `CUI_COLOR_ACCENT` and so on), so 
 
 | Measure | Result |
 |---|---|
-| `hello` on Linux, the whole executable, stripped | about 250 KB |
-| `assistant` (the AI app above), the whole executable | about 360 KB |
-| The whole library: every component, both renderers, the X11 backend, fonts and icons | about 1,130 KB |
+| `hello` on Linux, the whole executable, stripped | about 270 KB |
+| `assistant` (the AI app above), the whole executable | about 400 KB |
+| The whole library: every component, both renderers, the X11 backend, fonts and icons | about 1,300 KB |
 | Build, lay out and paint one frame (gallery pages, 1240 × 820 points at 2×) | 0.09 to 0.75 ms, most under 0.25 |
 | A real app in use (Notes, Mail, an IDE; software renderer, 1280 × 800) | 2 to 3% of one core, 11 to 13 MB of memory |
 | Library memory over an hour of use | 2 to 9 MB, flat, with nothing left after `cui_destroy` |
 | CPU while nothing happens | 0%: the app waits for events |
 
-An app carries only the components it calls, which is why `hello` is a quarter of the library. The times are wall clock on a 4 core cloud VM. `cui_bench` in [`tests/`](tests) reproduces them, and [Performance](docs/performance.md) describes the hour-long runs behind the memory and CPU rows.
+An app carries only the components it calls, which is why `hello` is about a fifth of the library. The times are wall clock on a 4 core cloud VM. `cui_bench` in [`tests/`](tests) reproduces them, and [Performance](docs/performance.md) describes the hour-long runs behind the memory and CPU rows.
 
 ## Platforms
 
