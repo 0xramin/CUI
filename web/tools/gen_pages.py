@@ -97,7 +97,7 @@ urls.append(page("components/", "#/components", "Components · CUI, native UI co
                  f'All {len(C["items"])} component pages of CUI: buttons, inputs, pickers, tables, charts, editors and developer tools, each running live.', body))
 
 cl = C["changelog"]
-body = f'<h1>Changelog</h1><p>{esc(cl["lede"])}</p>' + "".join(f'<h2 id="{r["id"]}">{esc(r["title"])}</h2><p>{esc(r["date"])}</p>{r["html"]}' for r in cl["releases"])
+body = f'<h1>Changelog</h1><p>{esc(cl["lede"])}</p>' + "".join(f'<h2 id="{r["id"]}">{esc(r["title"])}</h2>' + (f'<p>{esc(r["date"])}</p>' if r["date"] != r["title"] else "") + r["html"] for r in cl["releases"])
 urls.append(page("changelog/", "#/changelog", "Changelog · CUI", cl["lede"], body))
 
 body = "<h1>Showcase</h1><p>Larger compositions that put many components together, each running live.</p><ul>" + "".join(f'<li>{esc(s["title"])}: {esc(s["summary"])}</li>' for s in C["showcase"]) + "</ul>"

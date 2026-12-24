@@ -1347,9 +1347,11 @@ function viewChangelog(sec) {
   setNav('changelog');
   const cl = CAT.changelog || { lede: '', releases: [] };
   const fmt = (d) => { const t = new Date(`${d}T00:00:00`); return isNaN(t) ? d : t.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }); };
+  const dated = (r) => /^\d{4}-/.test(r.date);   // not "Unreleased", what is on master since the last release
+  const latest = cl.releases.find(dated);
   const body = h('article', { class: 'doc guide changelog' },
-    cl.releases.map((r, i) => h('section', { id: `s-${r.id}`, class: 'release' },
-      h('div', { class: 'release-meta' }, h('time', { datetime: r.date }, fmt(r.date)), i === 0 ? h('span', { class: 'release-latest' }, 'Latest') : null),
+    cl.releases.map((r) => h('section', { id: `s-${r.id}`, class: 'release' },
+      h('div', { class: 'release-meta' }, dated(r) ? h('time', { datetime: r.date }, fmt(r.date)) : 'On master, not in a release yet', r === latest ? h('span', { class: 'release-latest' }, 'Latest') : null),
       h('h2', {}, h('a', { class: 'anchor', href: `#/changelog/${r.id}` }, r.title)),
       h('div', { html: r.html }))));
   body.querySelectorAll('pre.code code').forEach((c) => { c.innerHTML = highlight(c.textContent); });
