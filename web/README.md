@@ -31,7 +31,7 @@ can then be served by any static file server.
   held to. Its backdrop is a public domain photograph drawn as an ordered
   dither (`site/js/dither.js`, credit in `site/img/README.md`).
 - **Guide**: the pages in `docs/` (getting started, layout, theming, icons,
-  custom components, integration, rendering, design principles).
+  custom components, integration, platforms, rendering, design principles).
 - **Components**: every documented component on its own page: the live
   component, its variants, the C that draws it, its options and keyboard
   support. `[` and `]` step through the pages, Ctrl+K or `/` searches.

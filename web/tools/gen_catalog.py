@@ -173,7 +173,7 @@ def inline(text, anchors):
     return re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m.group(1))], p)
 
 # the guide: docs/*.md in reading order (components have their own pages)
-GUIDES = ["getting-started", "tutorial", "apps", "recipes", "layout", "theming", "icons", "custom-components", "integration", "rendering", "performance", "faq", "design"]
+GUIDES = ["getting-started", "tutorial", "apps", "recipes", "layout", "theming", "icons", "custom-components", "integration", "platform", "rendering", "performance", "faq", "design"]
 GUIDE_IDS = set(GUIDES)
 # each guide's section anchors (as GitHub makes them from the "## " headings), for links within a guide
 def guide_sections():
@@ -787,7 +787,8 @@ def reference(fn_struct, owners, items):
     # the guide that explains a section whose functions have no component page
     guide_of = {"Layout": "layout", "Theme": "theming", "Fonts": "theming", "Custom drawing": "custom-components", "Identity": "getting-started",
                 "Context and frame": "integration", "Input (called by the platform layer)": "integration", "Draw data (consumed by renderers)": "rendering",
-                "software renderer": "integration", "OpenGL renderer": "integration", "The app window": "getting-started"}
+                "software renderer": "integration", "OpenGL renderer": "integration", "Direct3D 12, Vulkan and Metal (built with CUI_D3D12, CUI_VULKAN, CUI_METAL)": "integration",
+                "The app window": "apps"}
     out = []
     for sec, name, code, doc, line in header_decls():
         if not out or out[-1] is not sec:
