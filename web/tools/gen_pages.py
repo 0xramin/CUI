@@ -47,7 +47,9 @@ def page(path, route, title, desc, body, image=None):
     t = re.sub(r'<main class="main" id="main">.*?</main>', lambda m: f'<main class="main" id="main"><div class="page static">{links(body, up).replace("{UP}", up)}</div></main>', t, flags=re.S)
     # the app shows pages by their #/ address from the site's root: take that address before
     # the app starts (the files above are already on their way, so their paths still hold)
-    boot = f"<script>history.replaceState(null, '', new URL('{up}' + (location.hash || '{route}'), location.href));</script>\n"
+    # (a plain #section of this page is that section of the app's page)
+    boot = (f"<script>(h => history.replaceState(null, '', new URL('{up}' + (h.startsWith('#/') ? h : '{route}' + (h.length > 1 ? '/' + h.slice(1) : '')), "
+            f"location.href)))(location.hash);</script>\n")
     t = t.replace("</body>", boot + "</body>")
     os.makedirs(f"{SITE}/{path}", exist_ok=True)
     open(f"{SITE}/{path}index.html", "w", encoding="utf-8").write(t)
