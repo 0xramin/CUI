@@ -14,6 +14,9 @@
 #include <EGL/eglext.h>
 #include <jni.h>
 #include <time.h>
+#if defined(__ANDROID_API__) && __ANDROID_API__ >= 24
+#include <android/choreographer.h>
+#endif
 
 typedef struct android_app android_app;
 
@@ -29,6 +32,10 @@ typedef struct {
     bool has_pointer;
     int tracked_id;        /* motion pointer id that owns the mouse (-1 none) */
     bool vsync;            /* swap interval to reapply when the surface is recreated */
+#if defined(__ANDROID_API__) && __ANDROID_API__ >= 24
+    bool chor_waiting;
+    bool chor_done;
+#endif
 } cui__android;
 
 static cui__android *cui__a(cui_app *app) { return app->plat; }
@@ -431,6 +438,37 @@ bool cui__plat_present_part(cui_app *app, const void *bgra, int w, int h, int st
 
 /* ---- init / shutdown ---- */
 
+#if defined(__ANDROID_API__) && __ANDROID_API__ >= 24
+static void cui__android_chor_cb(long frameTimeNanos, void *data) {
+    (void)frameTimeNanos;
+    cui__android *a = (cui__android *)data;
+    if (!a->chor_waiting) return;
+    a->chor_done = true;
+}
+
+static bool cui__android_sw_vsync_wait(cui_app *app) {
+    cui__android *a = cui__a(app);
+    if (!a) return false;
+    AChoreographer *ch = AChoreographer_getInstance();
+    if (!ch) return false;
+    a->chor_done = false;
+    a->chor_waiting = true;
+    AChoreographer_postFrameCallback(ch, cui__android_chor_cb, a);
+    double start = cui__plat_now();
+    while (!a->chor_done && app->running && !a->act->destroyRequested) {
+        double left = 0.05 - (cui__plat_now() - start);
+        if (left <= 0.0) { a->chor_waiting = false; return false; }
+        int events = 0;
+        struct android_poll_source *src = NULL;
+        int r = ALooper_pollOnce((int)(left * 1000.0 + 0.5), NULL, &events, (void **)&src);
+        if (r >= 0 && src) src->process(a->act, src);
+    }
+    a->chor_waiting = false;
+    if (a->act->destroyRequested) app->running = false;
+    return true;
+}
+#endif
+
 bool cui__plat_init(cui_app *app) {
     if (!cui__android_activity) return false;
     cui__android *a = calloc(1, sizeof *a);
@@ -442,6 +480,9 @@ bool cui__plat_init(cui_app *app) {
     a->act->onInputEvent = cui__android_input;
     a->tracked_id = -1;
     a->scale = cui__android_density(a->act);
+#if defined(__ANDROID_API__) && __ANDROID_API__ >= 24
+    app->sw_vsync_wait = cui__android_sw_vsync_wait;
+#endif
     a->egl_dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (a->egl_dpy != EGL_NO_DISPLAY && eglInitialize(a->egl_dpy, NULL, NULL)) {
         eglBindAPI(EGL_OPENGL_ES_API);
