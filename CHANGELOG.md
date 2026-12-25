@@ -7,6 +7,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 ### Added
 
 - `cui_input_scroll_precise(ui, dx_px, dy_px)` delivers logical-point scroll deltas directly (1:1, without glide), cancelling any active wheel glide on the scrolled area. The macOS and Wayland backends route trackpad and high-resolution scroll events through it. See [Input reference](docs/integration.md#input-reference).
+- Windows Precision Touchpad panning and inertia via Direct Manipulation (using a pure-C COM ABI without extra SDK headers) and high-resolution fractional `WM_MOUSEWHEEL`/`WM_MOUSEHWHEEL` routing through `cui_input_scroll_precise`.
 
 ### Changed
 
