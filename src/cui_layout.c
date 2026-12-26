@@ -1073,8 +1073,8 @@ static void cui__paint_node(cui_ctx *ui, int i, cui_rect clip) {
     int scroll_y_px = is_scroll ? (int)lroundf(n->scroll_y * ui->scale) : 0;
     int shift_x_px = (n->flags & CUI_NF_SCROLL_X) ? (n->rtl ? scroll_x_px : -scroll_x_px) : 0;
     int shift_y_px = -scroll_y_px;
-    bool scroll_xf = is_scroll && (shift_x_px != 0 || shift_y_px != 0);
-    if (scroll_xf) cui__push_xform_px(ui, (float)shift_x_px, (float)shift_y_px);
+    bool scroll_xf = is_scroll && (shift_x_px != 0 || shift_y_px != 0) &&
+                     cui__push_xform_px(ui, (float)shift_x_px, (float)shift_y_px);
     bool any_overlay = false;
     for (int c = n->abs_first; c >= 0; c = ui->nodes[c].next) {
         if (ui->nodes[c].flags & CUI_NF_OVERLAY) { any_overlay = true; continue; }

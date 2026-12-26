@@ -879,9 +879,8 @@ static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             int x1 = ps.rcPaint.right > w->width ? w->width : ps.rcPaint.right;
             int y1 = ps.rcPaint.bottom > w->height ? w->height : ps.rcPaint.bottom;
             if (x1 > x0 && y1 > y0) {
-                BitBlt(paint_dc, x0, y0, x1 - x0, y1 - y0, w->alpha_dc, x0, y0, SRCCOPY);
-                GdiFlush();
-                replayed = true;
+                if (BitBlt(paint_dc, x0, y0, x1 - x0, y1 - y0, w->alpha_dc, x0, y0, SRCCOPY) && GdiFlush())
+                    replayed = true;
             }
         }
         EndPaint(hwnd, &ps);
@@ -1507,11 +1506,14 @@ void cui__plat_present(cui_app *app, const void *bgra, int width, int height, in
                 for (int y = 0; y < height; y++) memcpy(dst + (size_t)y * (size_t)width * 4, src + (size_t)y * (size_t)stride, (size_t)width * 4);
             }
         }
-        BitBlt(w->hdc, 0, 0, width, height, w->alpha_dc, 0, 0, SRCCOPY);
-        GdiFlush();   /* GDI may batch the copy; the next frame draws straight into alpha_bits */
-        w->hdc_valid = true;
-        w->hdc_w = width;
-        w->hdc_h = height;
+        if (BitBlt(w->hdc, 0, 0, width, height, w->alpha_dc, 0, 0, SRCCOPY) && GdiFlush()) {
+            w->hdc_valid = true;
+            w->hdc_w = width;
+            w->hdc_h = height;
+        } else {
+            w->hdc_valid = false;
+            app->force_present = true;
+        }
         return;
     }
     BITMAPINFO *bmi = &w->bmi;
@@ -1654,7 +1656,10 @@ static bool cui__win32_present_sw_ops(cui_app *app, const void *bgra, int width,
             return false;
         }
     }
-    GdiFlush();
+    if (!GdiFlush()) {
+        w->hdc_valid = false;
+        return false;
+    }
     return true;
 }
 
@@ -1683,8 +1688,16 @@ bool cui__plat_present_part(cui_app *app, const void *bgra, int width, int heigh
             memcpy(dst + sy * dst_stride + (size_t)x * 4, src + sy * (size_t)stride + (size_t)x * 4, row_bytes);
         }
     }
-    BitBlt(w->hdc, x, y, pw, ph, w->alpha_dc, x, y, SRCCOPY);
-    GdiFlush();   /* as in cui__plat_present: the next frame writes alpha_bits */
+    if (!BitBlt(w->hdc, x, y, pw, ph, w->alpha_dc, x, y, SRCCOPY) || !GdiFlush()) {
+        w->hdc_valid = false;
+        return false;
+    }
+    if (x == 0 && y == 0 && pw == width && ph == height &&
+        app->backdrop.active == CUI_BACKDROP_NONE && !app->sw_buffer_stale) {
+        w->hdc_valid = true;
+        w->hdc_w = width;
+        w->hdc_h = height;
+    }
     return true;
 }
 

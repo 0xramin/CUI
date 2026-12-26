@@ -223,7 +223,7 @@ typedef struct cui_draw_list {
 void cui__draw_reset(cui_ctx *ui);
 int cui__draw_split(cui_ctx *ui);
 void cui__push_xform(cui_ctx *ui, float scale, float ox, float oy, float alpha, float tx, float ty);
-void cui__push_xform_px(cui_ctx *ui, float ox_px, float oy_px);
+bool cui__push_xform_px(cui_ctx *ui, float ox_px, float oy_px);
 void cui__pop_xform(cui_ctx *ui);
 void cui__draw_glyph_quad(cui_ctx *ui, float x0, float y0, float x1, float y1,
                           float u0, float v0, float u1, float v1, cui_color c);

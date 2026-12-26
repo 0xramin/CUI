@@ -1222,14 +1222,15 @@ static void cui__sw_paint_rects(cui_sw_renderer *r, const cui_draw_data *dd, voi
         if (ry1 > uy1) uy1 = ry1;
         int rw = rx1 - rx0, rh = ry1 - ry0;
         total_area += (size_t)rw * (size_t)rh;
-        int sh = rh > 48 ? 32 : ((rh >= 32 && (size_t)rw * (size_t)rh >= 32768) ? (rh + 1) / 2 : rh);
-        for (int y = ry0; y < ry1; y += sh) {
-            if (!cui__sw_push_strip(r, &total_strips, rx0, y, rx1, CUI_MIN(ry1, y + sh))) {
-                strips_oom = true;
-                break;
+        if (!strips_oom) {
+            int sh = rh > 48 ? 32 : ((rh >= 32 && (size_t)rw * (size_t)rh >= 32768) ? (rh + 1) / 2 : rh);
+            for (int y = ry0; y < ry1; y += sh) {
+                if (!cui__sw_push_strip(r, &total_strips, rx0, y, rx1, CUI_MIN(ry1, y + sh))) {
+                    strips_oom = true;
+                    break;
+                }
             }
         }
-        if (strips_oom) break;
     }
     if (total_area == 0) return;
 

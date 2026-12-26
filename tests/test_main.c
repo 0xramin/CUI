@@ -14664,6 +14664,41 @@ static void test_sw_scroll_blit_divider_dither(void) {
     free(A); free(B);
 }
 
+static char sw_ed_buf[4096];
+static void build_scrolled_editor_wheel_hit(cui_ctx *ui, void *u) {
+    (void)u;
+    cui_scroll(ui, .id = "outer_ed_sc", .width = CUI_PX(320), .height = CUI_PX(180)) {
+        cui_box(ui, .id = "ed_spacer", .width = CUI_FILL, .height = CUI_PX(240)) { cui_label(ui, "Spacer"); }
+        cui_code_editor(ui, "scrolled_ed", sw_ed_buf, sizeof sw_ed_buf, .width = CUI_FILL, .height = 160);
+        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(240)) { cui_label(ui, "Footer"); }
+    }
+}
+static void test_scrolled_editor_wheel_hit(void) {
+    printf("layout: wheel region inside scrolled container registers transformed hit\n");
+    sw_ed_buf[0] = 0;
+    for (int i = 0; i < 40; i++) {
+        size_t n = strlen(sw_ed_buf);
+        snprintf(sw_ed_buf + n, sizeof sw_ed_buf - n, "line %d\n", i);
+    }
+    cui_ctx *ui = cui_create(NULL);
+    cui_set_viewport(ui, 360, 220, 1);
+    cui_set_reduced_motion(ui, true);
+    run(ui, build_scrolled_editor_wheel_hit, NULL, 2);
+    float sy0 = cui_get_rect(ui, cui_make_id(ui, "ed_spacer")).y;
+    cui_input_mouse_move(ui, 120, 90);
+    cui_input_scroll(ui, 0.0f, -5.0f);   /* scroll outer_ed_sc down 220px so editor enters viewport */
+    run(ui, build_scrolled_editor_wheel_hit, NULL, 2);
+    float sy_before = cui_get_rect(ui, cui_make_id(ui, "ed_spacer")).y;
+    CHECK(sy0 - sy_before > 100.0f);
+    /* Scroll inside the visible editor area: editor should consume it, NOT outer_ed_sc */
+    cui_input_mouse_move(ui, 120, 90);
+    cui_input_scroll(ui, 0.0f, -1.0f);
+    run(ui, build_scrolled_editor_wheel_hit, NULL, 1);
+    float sy_after = cui_get_rect(ui, cui_make_id(ui, "ed_spacer")).y;
+    CHECK(fabsf(sy_after - sy_before) < 0.01f);
+    cui_destroy(ui);
+}
+
 /* ---- bit-exact SIMD/LUT blending parity vs scalar formula ---- */
 static uint8_t ref_blend_ch(float s, uint8_t d, float ia) {
     float v = s + (d / 255.0f) * ia;
@@ -15548,6 +15583,7 @@ int main(void) {
     test_sw_scroll_blit();
     test_sw_scroll_blit_extended();
     test_sw_scroll_blit_divider_dither();
+    test_scrolled_editor_wheel_hit();
     test_sw_blend_simd_exact();
     test_sw_texture_edges();
     test_emoji_release();

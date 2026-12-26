@@ -67,15 +67,16 @@ void cui__push_xform(cui_ctx *ui, float s, float ox, float oy, float alpha, floa
 
 /* Pure pixel-space translation transform (keeps scrolled children aligned to whole
  * physical pixels at every display scale, including 125% / 150% / 175%). */
-void cui__push_xform_px(cui_ctx *ui, float ox_px, float oy_px) {
+bool cui__push_xform_px(cui_ctx *ui, float ox_px, float oy_px) {
     cui_draw_list *dl = &ui->dl;
-    if (dl->xform_depth >= 32) return;
+    if (dl->xform_depth >= 32) return false;
     cui_xform p = dl->xform_stack[dl->xform_depth - 1];
     cui_xform n = p;
     n.ox += ox_px * p.scale;
     n.oy += oy_px * p.scale;
     n.scroll_shift = true;
     dl->xform_stack[dl->xform_depth++] = n;
+    return true;
 }
 
 void cui__pop_xform(cui_ctx *ui) { if (ui->dl.xform_depth > 1) ui->dl.xform_depth--; }
