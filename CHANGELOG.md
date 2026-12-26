@@ -4,6 +4,10 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 
 ## Unreleased
 
+### Added
+
+- Table, data grid, tree table: `clearable` in `cui_table_sort` lets a header clear the sorting. Its clicks go through low to high, high to low and unsorted (`column` is -1) ([#274](https://github.com/yappologistic/CUI/pull/274), [#273](https://github.com/yappologistic/CUI/issues/273)).
+
 ### Fixed
 
 - Key-value editor: the checkboxes are level with the middle of their rows ([#258](https://github.com/yappologistic/CUI/pull/258), [#256](https://github.com/yappologistic/CUI/issues/256)).
