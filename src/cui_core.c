@@ -1466,12 +1466,28 @@ void cui_begin_frame(cui_ctx *ui, float dt) {
     cui__widgets_begin_frame(ui);
 }
 
+/* How much of the left end of a segment at `bar` is under the system's window buttons. */
+float cui__title_bar_room(cui_rect bar, cui_rect buttons) {
+    float end = buttons.x + buttons.w;
+    if (buttons.w <= 0 || bar.x >= end || bar.x + bar.w <= buttons.x || bar.y >= buttons.y + buttons.h || bar.y + bar.h <= buttons.y) return 0;
+    return CUI_MIN(end + 6 - bar.x, bar.w);
+}
+
+/* Asks for another frame if a segment has moved under the system's window buttons or away from them. */
+static void cui__title_bar_settle(cui_ctx *ui) {
+    const cui__title_bar_list *now = &ui->title_bar.now;
+    if (now->frame != ui->frame) return;
+    for (int k = 0; k < now->count; k++)
+        if (fabsf(cui__title_bar_room(cui__prev_rect(ui, now->bars[k]), now->system_buttons) - now->room[k]) > 0.01f) cui_request_redraw(ui);
+}
+
 void cui_end_frame(cui_ctx *ui) {
     if (!ui->in_frame) return;
     cui__widgets_end_frame(ui);
     while (ui->parent_depth > 0) cui__close(ui);
 
     cui__layout(ui);
+    cui__title_bar_settle(ui);
     if (ui->mods != ui->mods_next) cui__poke(ui);   /* what shows the modifiers has not seen this yet */
     ui->mods = ui->mods_next;
     ui->mods_held = false;

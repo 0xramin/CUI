@@ -313,6 +313,7 @@ typedef struct cui_node {
     /* layout input */
     uint8_t direction;
     bool rtl;
+    float room_left;          /* more padding on the left, also from right to left */
     uint8_t dir, align, justify, self_align;   /* self_align: 0 = inherit */
     cui_size w, h;
     float min_w, max_w, min_h, max_h;
@@ -463,7 +464,12 @@ bool cui__has_prev_rect(cui_ctx *ui, cui_id id);
 
 /* ---- interaction ---- */
 /* one frame's cui_title_bar segments and maximize button, for cui_title_bar_hit_test */
-typedef struct { cui_id bars[4]; int count; cui_id maximize; uint64_t frame; } cui__title_bar_list;
+#define CUI__TITLE_BAR_H 40.0f
+typedef struct {
+    cui_id bars[4]; int count; cui_id maximize; uint64_t frame;
+    cui_rect system_buttons; float room[4];   /* what the segments left free for the system's window buttons */
+} cui__title_bar_list;
+float cui__title_bar_room(cui_rect bar, cui_rect buttons);
 typedef struct cui_hit {
     cui_id id;
     cui_rect rect;
