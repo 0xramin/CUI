@@ -59,6 +59,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - Context menu: the menu is as wide as its items, and at least 180 points, instead of as wide as the component that was right-clicked. So on a wide one it no longer moves away from the pointer when its items fit there ([#257](https://github.com/yappologistic/CUI/pull/257), [#255](https://github.com/yappologistic/CUI/issues/255)).
 - A click on the chevron of a split button closes its open menu. The press used to close the menu and the release opened it again ([#280](https://github.com/yappologistic/CUI/pull/280), [#279](https://github.com/yappologistic/CUI/issues/279)).
 - Tour: the dimmed window no longer flashes when the step changes. Only the card fades in again ([#305](https://github.com/yappologistic/CUI/pull/305), [#304](https://github.com/yappologistic/CUI/issues/304)).
+- Toasts: a stack opens upward from its front toast and closes back onto it. The toasts used to jump up and slide down on hover, and drop below the window when the pointer left. They also glide, instead of jumping, when a toast comes or goes ([#276](https://github.com/yappologistic/CUI/pull/276), [#275](https://github.com/yappologistic/CUI/issues/275)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 
