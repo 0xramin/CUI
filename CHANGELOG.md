@@ -69,6 +69,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - Card stack: the docs name the radius that content needs to fill a card, 18, and the gallery uses it. With 25, the card showed in the corners. See [Image compare and card stack](docs/components-more.md#image-compare-and-card-stack) ([#329](https://github.com/yappologistic/CUI/pull/329), [#327](https://github.com/yappologistic/CUI/issues/327)).
 - Color picker: its field is as tall as the theme's `control_md`, like the other fields. It was always 36 points.
 - Menus grow with their contents up to the space inside the window margins instead of stopping at 420 points, and scroll inside the panel when the rows are taller. The wheel scrolls a long menu, Up and Down keep the highlighted row in view, and short menus keep their content-sized panel and existing spacing ([#240](https://github.com/yappologistic/CUI/pull/240)).
+- A background inside a box with `radius` and `clip` no longer shows outside the box's rounded corners. The headers of the stack trace, API explorer, feature flags, file browser, coverage, diff view, Gantt chart and waterfall did, and so did parts of the code editor and docking ([#294](https://github.com/yappologistic/CUI/pull/294), [#293](https://github.com/yappologistic/CUI/issues/293)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 

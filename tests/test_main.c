@@ -8740,6 +8740,195 @@ static void test_toast_alignment(void) {
     free(px);
 }
 
+/** Backgrounds in a box that clips and has rounded corners: a header, and rows scrolled halfway out. */
+static void build_rounded_clip(cui_ctx *ui, void *u) {
+    int k = *(int *)u;
+    cui_box(ui, .id = "frame", .width = CUI_PX(300), .height = CUI_PX(200), .radius = k == 3 ? 40 : 16, .border = k == 1 ? 1 : 0,
+            .bg = CUI_COLOR_SURFACE, .clip = true) {
+        if (k == 2) {
+            cui_scroll(ui, .id = "list", .width = CUI_FILL, .height = CUI_FILL)
+                for (int i = 0; i < 40; i++) cui_box(ui, .width = CUI_FILL, .height = CUI_PX(11), .bg = i % 2 ? CUI_COLOR_ACCENT : CUI_COLOR_DANGER) {}
+        } else {
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(k == 3 ? 6 : 30), .bg = CUI_COLOR_ACCENT) {}
+            cui_spacer(ui);
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(30), .bg = CUI_COLOR_DANGER) {}
+        }
+    }
+}
+static void test_rounded_clip(void) {
+    printf("layout: a background inside a clipping box keeps to its rounded corners\n");
+    enum { W = 800, H = 600 };
+    unsigned char *px = malloc(W * H * 4);
+    CHECK(px != NULL);
+    if (!px) return;
+    for (int k = 0; k < 4; k++) {   /* plain, with an outline, scrolled, lower than the radius */
+        cui_ctx *ui = new_ctx();
+        run(ui, build_rounded_clip, &k, 3);
+        cui_rect r = cui_get_rect(ui, cui_make_id(ui, "frame"));
+        CHECK(r.w == 300 && r.h == 200);
+        for (int step = 0; step < (k == 2 ? 12 : 1); step++) {
+            if (k == 2) { cui_input_mouse_move(ui, r.x + 100, r.y + 100); cui_input_scroll(ui, 0, -0.06f); run(ui, build_rounded_clip, &k, 2); }
+            cui_sw_render(g_sw, cui_get_draw_data(ui), px, W, H, W * 4, CUI_SW_RGBA);
+            const unsigned char *page = px + ((H - 1) * W + W - 1) * 4;
+            float rad = k == 3 ? 40.0f : 16.0f;
+            int outside = 0, missing = 0;
+            for (int c = 0; c < 4; c++) for (int y = 0; y < (int)rad; y++) for (int x = 0; x < (int)rad; x++) {
+                float dx = rad - (float)x - 0.5f, dy = rad - (float)y - 0.5f, d = sqrtf(dx * dx + dy * dy);
+                int xx = c & 1 ? (int)(r.x + r.w) - 1 - x : (int)r.x + x, yy = c & 2 ? (int)(r.y + r.h) - 1 - y : (int)r.y + y;
+                const unsigned char *p = px + (yy * W + xx) * 4, *in = px + (yy * W + (int)(r.x + r.w / 2)) * 4;
+                if (d > rad + 1.5f && memcmp(p, page, 4) != 0) outside++;
+                if (d < rad - 2.5f && memcmp(p, in, 4) != 0 && !(k == 2 && c & 1)) missing++;   /* the scrollbar is at the right */
+            }
+            CHECK(outside == 0);
+            CHECK(missing == 0);   /* and it reaches them */
+        }
+        cui_destroy(ui);
+    }
+    free(px);
+}
+
+static const cui_color clip_part_color = { 0, 0, 0, 128 };
+static void build_clip_part(cui_ctx *ui, void *u) {
+    int kind = *(int *)u;
+    if (kind == 2) {   /* the header is where the clips run out */
+        for (int k = 0; k < 62; k++) cui_box_begin(ui, &(cui_box){ .clip = true, .width = CUI_FILL, .height = CUI_FILL });
+        cui_box(ui, .id = "frame", .width = CUI_PX(300), .height = CUI_PX(200), .radius = 40, .clip = true)
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(6), .bg = clip_part_color) {}
+        for (int k = 0; k < 62; k++) cui_box_end(ui);
+    } else cui_box(ui, .id = "frame", .width = CUI_PX(300), .height = CUI_PX(200), .radius = 16, .clip = true) {
+        if (kind == 1) cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .radius = 6, .clip = true) {   /* the outer corners are the rounder ones */
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(40), .bg = clip_part_color) {}
+            cui_spacer(ui);
+            for (int k = 0; k < 2; k++) cui_box(ui, .width = CUI_FILL, .height = CUI_PX(5), .bg = clip_part_color) {}
+        } else for (int k = 0; k < 6; k++) cui_box(ui, .width = CUI_FILL, .height = CUI_PX(6.25f), .bg = clip_part_color) {}
+    }
+}
+/** Rows that end between two pixels, a rounded box in a rounded box, and no clips left. */
+static void test_rounded_clip_parts(void) {
+    printf("layout: parts of a rounded box: soft edges, nested frames, a full clip stack\n");
+    enum { W = 800, H = 600 };
+    unsigned char *px = malloc(W * H * 4);
+    CHECK(px != NULL);
+    if (!px) return;
+    for (int kind = 0; kind < 3; kind++) {
+        cui_ctx *ui = new_ctx();
+        run(ui, build_clip_part, &kind, 3);
+        cui_rect r = cui_get_rect(ui, cui_make_id(ui, "frame"));
+        cui_sw_render(g_sw, cui_get_draw_data(ui), px, W, H, W * 4, CUI_SW_RGBA);
+#define CLIP_AT(col, row) px[((int)r.y + (row)) * W * 4 + ((int)r.x + (col)) * 4 + 1]
+        int page = px[((H - 1) * W + W - 1) * 4 + 1], full = CLIP_AT(150, 2);
+        CHECK(full < page - 60);
+        if (kind == 0) {
+            for (int y = 1; y < 37; y++) CHECK(CLIP_AT(150, y) >= full - 1 && CLIP_AT(150, y) <= full + 20);   /* no row of pixels gets both rows in full */
+            CHECK(CLIP_AT(150, 37) > full + 20 && CLIP_AT(150, 37) < page);   /* half of the last one */
+        } else if (kind == 1) {
+            for (int c = 0; c < 4; c++) for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+                float dx = 15.5f - (float)x, dy = 15.5f - (float)y;
+                if (dx * dx + dy * dy > 17.5f * 17.5f) CHECK(CLIP_AT(c & 1 ? 299 - x : x, c & 2 ? 199 - y : y) == page);
+            }
+        } else {
+            CHECK(CLIP_AT(150, 8) == page && CLIP_AT(150, 100) == page);   /* the header's color stays in the header */
+        }
+#undef CLIP_AT
+        cui_destroy(ui);
+    }
+    free(px);
+}
+
+/** A header that covers hardly anything of the pixels at two of its edges. */
+static void build_clip_faint(cui_ctx *ui, void *u) {
+    (void)u;
+    cui_box(ui, .id = "outer", .width = CUI_PX(300), .height = CUI_PX(200), .radius_tl = 16, .clip = true)
+        cui_box(ui, .pad = 0.99f, .width = CUI_FILL, .height = CUI_FILL)
+            cui_box(ui, .width = CUI_PX(298.02f), .height = CUI_PX(6.02f), .bg = { 5, 197, 29, 255 }) {}   /* without alpha this would stand for the text color */
+}
+/** At a small scale: a frame that starts between two pixels, filled by itself or by a header in it. */
+static void build_clip_small(cui_ctx *ui, void *u) {
+    bool header = *(bool *)u;
+    cui_box(ui, .pad = 5)
+        cui_box(ui, .width = CUI_PX(300), .height = CUI_PX(200), .radius = 60, .clip = true, .bg = header ? (cui_color){ 0 } : CUI_COLOR_DANGER)
+            if (header) cui_box(ui, .width = CUI_FILL, .height = CUI_PX(40), .bg = CUI_COLOR_DANGER) {}
+}
+/** How far a point is outside the arc of a corner on the left (or on the right) with radius c; negative inside. */
+static float clip_arc_out(float x, float y, float edge, float c, bool right) {
+    float dx = right ? x - (edge - c) : edge + c - x, dy = c - y;
+    return dx > 0 && dy > 0 ? sqrtf(dx * dx + dy * dy) - c : -1e9f;
+}
+/** A header in two boxes with the same large corner. */
+static void build_clip_twice(cui_ctx *ui, void *u) {
+    cui_box(ui, .id = "outer", .width = CUI_PX(400), .height = CUI_PX(400), .radius_tl = 80, .clip = true)
+        cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .radius_tl = 80, .clip = true)
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(*(float *)u), .bg = (cui_color){ 5, 197, 29, 255 }) {}
+}
+/** A very thin row that starts in the corner of its box. */
+static void build_clip_row_once(cui_ctx *ui, void *u) {
+    (void)u;
+    cui_box(ui, .width = CUI_PX(300), .height = CUI_PX(200), .radius_tl = 16, .clip = true, .pad = 4)
+        cui_box(ui, .id = "row", .width = CUI_PX(292), .height = CUI_PX(0.005f), .bg = (cui_color){ 1, 1, 1, 255 }) {}
+}
+static void build_clip_row_twice(cui_ctx *ui, void *u) {
+    cui_box(ui, .width = CUI_PX(300), .height = CUI_PX(200), .radius_tl = 16, .clip = true) build_clip_row_once(ui, u);
+}
+static void test_rounded_clip_edges(void) {
+    printf("layout: faint edges, large corners and a small scale in rounded boxes\n");
+    enum { W = 800, H = 600 };
+    unsigned char *px = malloc(W * H * 4);
+    CHECK(px != NULL);
+    if (!px) return;
+    cui_ctx *ui = new_ctx();
+    run(ui, build_clip_faint, NULL, 3);
+    cui_rect r = cui_get_rect(ui, cui_make_id(ui, "outer"));
+    cui_sw_render(g_sw, cui_get_draw_data(ui), px, W, H, W * 4, CUI_SW_RGBA);
+    int dark = 0;
+    for (int y = 0; y < 24; y++) for (int x = 0; x < 302; x++) if (px[(((int)r.y + y) * W + (int)r.x + x) * 4 + 1] < 180) dark++;
+    CHECK(dark == 0);
+    cui_destroy(ui);
+    /* a corner of 1600 pixels: it looks round */
+    {
+        ui = new_ctx();
+        float height = 40;
+        cui_set_viewport(ui, 40, 30, 20);
+        run(ui, build_clip_twice, &height, 3);
+        r = cui_get_rect(ui, cui_make_id(ui, "outer"));
+        cui_sw_render(g_sw, cui_get_draw_data(ui), px, W, H, W * 4, CUI_SW_RGBA);
+        int outside = 0, missing = 0;
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            const unsigned char *p = px + (y * W + x) * 4;
+            const float out = clip_arc_out((float)x + 0.5f - r.x * 20, (float)y + 0.5f - r.y * 20, 0, 1600, false);
+            if (out > 1 && memcmp(p, px, 3) != 0) outside++;
+            if (out < -1 && !(p[0] == 5 && p[1] == 197 && p[2] == 29)) missing++;
+        }
+        CHECK(outside == 0);
+        CHECK(missing == 0);
+        cui_destroy(ui);
+    }
+    /* a row of a fiftieth of a pixel is faint, as it is inside one box */
+    int faint[2];
+    for (int k = 0; k < 2; k++) {
+        ui = new_ctx();
+        cui_set_viewport(ui, 200, 150, 4);
+        run(ui, k ? build_clip_row_twice : build_clip_row_once, NULL, 3);
+        r = cui_get_rect(ui, cui_make_id(ui, "row"));
+        cui_sw_render(g_sw, cui_get_draw_data(ui), px, W, H, W * 4, CUI_SW_RGBA);
+        faint[k] = 0;   /* over the rows of pixels it may share */
+        for (int y = -2; y <= 2; y++) faint[k] += px[((H - 1) * W + W - 1) * 4] - px[(((int)(r.y * 4) + y) * W + W / 2) * 4];
+        cui_destroy(ui);
+    }
+    CHECK(faint[0] > 2 && abs(faint[0] - faint[1]) <= 1);
+    int edge[2];
+    for (int k = 0; k < 2; k++) {
+        ui = new_ctx();
+        bool header = k;
+        cui_set_viewport(ui, 800, 600, 0.1f);
+        run(ui, build_clip_small, &header, 3);
+        cui_sw_render(g_sw, cui_get_draw_data(ui), px, 80, 60, 80 * 4, CUI_SW_RGBA);
+        edge[k] = px[15 * 4 + 1];   /* the top edge covers half of this pixel */
+        cui_destroy(ui);
+    }
+    CHECK(edge[0] < 250 && abs(edge[0] - edge[1]) <= 2);
+    free(px);
+}
+
 /** One input event can fill the last slot but cannot create another tag. */
 static void test_tag_limit_batch(void) {
     printf("tag input: enforce capacity for each separator\n");
@@ -18680,7 +18869,16 @@ static void build_sb(cui_ctx *ui, void *u) {
     char buf[96];
     cui_column(ui, .pad = 8, .gap = 8, .bg = CUI_COLOR_BACKGROUND, .width = CUI_FILL, .height = CUI_FILL) {
         cui_heading(ui, "Scroll blit", 3);
-        if (s->kind == 3) {
+        if (s->kind == 6) {   /* rows that reach the rounded corners of the card */
+            cui_box(ui, .border = 1, .radius = 12, .bg = CUI_COLOR_SURFACE, .clip = true, .width = CUI_FILL, .height = CUI_FILL) {
+                cui_scroll(ui, .id = "list", .width = CUI_FILL, .height = CUI_FILL) {
+                    for (int i = 0; i < 60; i++) {
+                        snprintf(buf, sizeof buf, "Card row %d sample text", i);
+                        cui_row(ui, .pad = 4, .width = CUI_FILL, .bg = i % 2 ? CUI_COLOR_ACCENT : (cui_color){ 0 }) cui_label(ui, buf);
+                    }
+                }
+            }
+        } else if (s->kind == 3) {
             cui_box(ui, .border = 1, .radius = 12, .pad = 0, .bg = CUI_COLOR_SURFACE, .clip = true, .width = CUI_FILL, .height = CUI_FILL) {
                 cui_scroll(ui, .id = "list", .pad = 6, .gap = 4, .width = CUI_FILL, .height = CUI_FILL) {
                     for (int i = 0; i < 60; i++) {
@@ -18723,7 +18921,7 @@ static void test_sw_scroll_blit(void) {
         unsigned char *A = malloc((size_t)W * H * 4);
         unsigned char *B = malloc((size_t)W * H * 4);
         CHECK(A && B);
-        for (int kind = 0; kind <= 5; kind++) {
+        for (int kind = 0; kind <= 6; kind++) {
             if (kind == 5 && si > 0) continue;
             inc_a = cui_sw_create(); inc_b = cui_sw_create();
             cui_sw_set_threads(inc_a, 1);
@@ -19691,6 +19889,9 @@ int main(void) {
     test_toast_deadline();
     test_toast_stack_motion();
     test_toast_alignment();
+    test_rounded_clip();
+    test_rounded_clip_parts();
+    test_rounded_clip_edges();
     test_reorder();
     test_reorder_shrink();
     test_chrome();
