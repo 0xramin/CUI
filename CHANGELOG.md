@@ -8,6 +8,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 
 - Table, data grid, tree table: `clearable` in `cui_table_sort` lets a header clear the sorting. Its clicks go through low to high, high to low and unsorted (`column` is -1) ([#274](https://github.com/yappologistic/CUI/pull/274), [#273](https://github.com/yappologistic/CUI/issues/273)).
 - Text fields (`cui_input`, `cui_search` and `cui_textarea`) take `.badge` and `.badge_tone` in `cui_input_opts`, drawing a small tinted badge at the trailing edge of the field (after `suffix` and before trailing action buttons). See [Text field](docs/components.md#text-field) ([#307](https://github.com/yappologistic/CUI/pull/307), [#306](https://github.com/yappologistic/CUI/issues/306)).
+- Month calendar: with `.movable`, events can be dragged to another day. `cui_month_result` reports the event and the number of days in `moved` and `moved_days` ([#266](https://github.com/yappologistic/CUI/pull/266), [#265](https://github.com/yappologistic/CUI/issues/265)).
 
 ### Fixed
 
