@@ -61,6 +61,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - Tour: the dimmed window no longer flashes when the step changes. Only the card fades in again ([#305](https://github.com/yappologistic/CUI/pull/305), [#304](https://github.com/yappologistic/CUI/issues/304)).
 - Toasts: a stack opens upward from its front toast and closes back onto it. The toasts used to jump up and slide down on hover, and drop below the window when the pointer left. They also glide, instead of jumping, when a toast comes or goes ([#276](https://github.com/yappologistic/CUI/pull/276), [#275](https://github.com/yappologistic/CUI/issues/275)).
 - Toasts: the title, action button and close button are level with each other. The title used to sit above the middle of the buttons ([#291](https://github.com/yappologistic/CUI/pull/291), [#289](https://github.com/yappologistic/CUI/issues/289)).
+- Banner: the gap next to it closes and opens along with it. The content below used to stop one gap too low and then jump when a dismissed banner was gone. A banner that opens for the first time, and the description of a checklist's step, no longer show at full height for one frame first ([#296](https://github.com/yappologistic/CUI/pull/296), [#295](https://github.com/yappologistic/CUI/issues/295)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 
