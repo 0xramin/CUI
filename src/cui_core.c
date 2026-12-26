@@ -672,11 +672,19 @@ static void cui__pointer_due(cui_ctx *ui) {
     cui__pointer_away(ui);
 }
 
+/* A press keeps the modifiers it came with for its whole frame. One that changes later in the
+ * frame counts from the next, or a quick Ctrl+C whose Ctrl is up by the frame reads as a C. */
+static void cui__hold_mods(cui_ctx *ui) {
+    if (!ui->mods_held) ui->mods_next = ui->mods;
+    ui->mods_held = true;
+}
+
 void cui_input_mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
     if ((int)b < 0 || (int)b > 2) return;
     const cui_input_event event = { .kind = CUI_INPUT_MOUSE_BUTTON, .button = b, .down = down };
     if (cui__input_handled(ui, &event)) return;
     cui__poke(ui);
+    cui__hold_mods(ui);
     /* a press before any frame saw the release of the last one waits: what that one held must see it end first */
     if (ui->mlater_n[b] || ui->mouse_next.waits || (down && ui->mreleased[b] && !ui->mpressed[b])) cui__button_later(ui, b, down);
     else cui__mouse_button(ui, b, down);
@@ -778,6 +786,8 @@ void cui_input_key(cui_ctx *ui, cui_key key, bool down, int mods) {
     int previous_mods = ui->mods;
     cui__key_state(ui, &event);
     if (!down && key != CUI_KEY_NONE) ui->mods = previous_mods;
+    if (key == CUI_KEY_NONE && ui->mods_held) { ui->mods = previous_mods; ui->mods_next = mods; }
+    if (down && key != CUI_KEY_NONE) { ui->mods_held = true; ui->mods_next = mods; }
     cui__key_action(ui, &event);
 }
 
@@ -852,6 +862,7 @@ void cui_input_focus(cui_ctx *ui, bool focused) {
         /* a held left button counts as released where the pointer was last seen */
         if (ui->mdown[CUI_MOUSE_LEFT]) { ui->release_x = ui->mx; ui->release_y = ui->my; }
         for (int i = 0; i < 3; i++) { if (ui->mdown[i]) ui->mreleased[i] = true; ui->mdown[i] = false; }
+        ui->mods_held = false;
         ui->mods = 0;
         memset(ui->mlater_n, 0, sizeof ui->mlater_n);
     }
@@ -1304,6 +1315,7 @@ void cui_end_frame(cui_ctx *ui) {
     while (ui->parent_depth > 0) cui__close(ui);
 
     cui__layout(ui);
+    if (ui->mods_held) { ui->mods = ui->mods_next; ui->mods_held = false; }
     cui__paint(ui);
 
     ui->edit_prev = ui->edit != NULL;
