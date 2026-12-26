@@ -876,6 +876,10 @@ float cui__take_vertical_wheel(cui_ctx *ui, cui_id id) {
 }
 
 static bool cui__scroll_can_move(const cui_hit *h, const cui_scroll_state *ss, bool horiz, float delta) {
+    if (h->flags & CUI_HIT_WHEEL_REGION) {
+        if (horiz) return (h->flags & CUI_NF_SCROLL_X) && (ss->content_w - ss->view_w) > 0.5f;
+        return (h->flags & CUI_NF_SCROLL_Y) && (ss->content_h - ss->view_h) > 0.5f;
+    }
     if (horiz) {
         if (!(h->flags & CUI_NF_SCROLL_X)) return false;
         float max_x = ss->content_w - ss->view_w;
@@ -903,31 +907,38 @@ static void cui__compute_hot(cui_ctx *ui) {
     bool lock_x = ui->scroll_in.lock_id[1] != 0 && ui->time >= ui->scroll_in.lock_time[1] && (ui->time - ui->scroll_in.lock_time[1]) < 0.30;
     /* by the larger axis: a trackpad's vertical swipe drifts a little sideways, and that drift
      * must not hand the swipe to a code block or other sideways strip under the pointer */
-    bool want_x = (tot_dx != 0.0f && fabsf(tot_dx) >= fabsf(tot_dy)) || (shift && tot_dy != 0.0f);
-    bool want_y = tot_dy != 0.0f && !want_x;
-    if (!shift && lock_y && tot_dy != 0.0f && fabsf(tot_dx) < fabsf(tot_dy) * 2.0f) {
-        want_y = true; want_x = false;
-    } else if (!shift && lock_x && tot_dx != 0.0f && fabsf(tot_dy) < fabsf(tot_dx) * 2.0f) {
-        want_x = true; want_y = false;
-    }
+    bool orig_want_x = (tot_dx != 0.0f && fabsf(tot_dx) >= fabsf(tot_dy)) || (shift && tot_dy != 0.0f);
+    bool orig_want_y = tot_dy != 0.0f && !orig_want_x;
+    bool want_x = orig_want_x;
+    bool want_y = orig_want_y;
+    int lock_axis = -1;
+    if (!shift && lock_y && tot_dy != 0.0f && fabsf(tot_dx) < fabsf(tot_dy) * 2.0f) lock_axis = 0;
+    else if (!shift && lock_x && tot_dx != 0.0f && fabsf(tot_dy) < fabsf(tot_dx) * 2.0f) lock_axis = 1;
+    else if (orig_want_y && lock_y) lock_axis = 0;
+    else if (orig_want_x && lock_x) lock_axis = 1;
     float eff_dx = (shift && tot_dx == 0.0f) ? tot_dy : tot_dx;
     float eff_dy = shift ? 0.0f : tot_dy;
     uint32_t wheel = !shift && tot_dy != 0
         ? (tot_dy > 0 ? CUI_HIT_WHEEL_UP : CUI_HIT_WHEEL_DOWN) : 0;
-    if ((want_y && lock_y) || (want_x && lock_x)) {
-        int axis = want_x ? 1 : 0;
-        cui_id locked_id = ui->scroll_in.lock_id[axis];
-        float eff_d = axis ? eff_dx : eff_dy;
+    if (lock_axis >= 0) {
+        bool cand_x = (lock_axis == 1);
+        cui_id locked_id = ui->scroll_in.lock_id[lock_axis];
+        float eff_d = cand_x ? eff_dx : eff_dy;
         for (int i = ui->prev_hit_count - 1; i >= 0; i--) {
             cui_hit *h = &ui->prev_hits[i];
             if (!cui__rect_contains(h->rect, ui->mx, ui->my)) continue;
-            if (!want_x && (h->flags & wheel)) break;
+            if (!cand_x && (h->flags & wheel)) break;
+            if ((h->flags & CUI_HIT_WHEEL_REGION) && h->id != locked_id &&
+                cui__scroll_can_move(h, cui_state(ui, h->id, sizeof(cui_scroll_state)), cand_x, eff_d))
+                break;
             if (h->id == locked_id && (h->flags & (CUI_NF_SCROLL_X | CUI_NF_SCROLL_Y))) {
                 cui_scroll_state *ss = cui_state(ui, h->id, sizeof *ss);
-                if (cui__scroll_can_move(h, ss, axis == 1, eff_d)) {
+                if (cui__scroll_can_move(h, ss, cand_x, eff_d)) {
                     ui->scroll_target = locked_id;
                     fits = true;
-                    ui->scroll_in.lock_time[axis] = ui->time;
+                    ui->scroll_in.lock_time[lock_axis] = ui->time;
+                    want_x = cand_x;
+                    want_y = !cand_x;
                 }
                 break;
             }

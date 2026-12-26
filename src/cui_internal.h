@@ -480,7 +480,7 @@ typedef struct { cui_id id, layer; cui__focus_scope scope; bool component_input;
 
 /* Hit-only flags for controls whose wheel range is separate from layout scroll.
  * They share cui_hit.flags with the CUI_NF_* node flags, so they sit above all of them. */
-enum { CUI_HIT_WHEEL_UP = 1 << 20, CUI_HIT_WHEEL_DOWN = 1 << 21 };
+enum { CUI_HIT_WHEEL_UP = 1 << 20, CUI_HIT_WHEEL_DOWN = 1 << 21, CUI_HIT_WHEEL_REGION = 1 << 22 };
 typedef char cui__hit_flags_above_node_flags[(unsigned)CUI_HIT_WHEEL_UP > (unsigned)CUI_NF_OVERLAY ? 1 : -1];
 
 /* A vertical delta reserved for one hit while the normal route handles X. */

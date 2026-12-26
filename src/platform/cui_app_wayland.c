@@ -605,19 +605,16 @@ static void cui__wl_pointer_button(void *data, struct wl_pointer *p, uint32_t se
 /* A wheel notch is 10 units on the axis, or 120 where the compositor counts in 120ths; a
  * touchpad sends fractions of that. CUI counts lines, up and left positive. */
 static void cui__wl_scroll_flush(cui__wl *w) {
-    if (!w->scroll_any) return;
+    if (!w->scroll_any) {
+        w->scroll_has_source = false;
+        return;
+    }
     bool precise = w->scroll_has_source &&
                    (w->scroll_source == WL_POINTER_AXIS_SOURCE_FINGER ||
                     w->scroll_source == WL_POINTER_AXIS_SOURCE_CONTINUOUS);
     if (precise && !w->scroll_has120[0] && !w->scroll_has120[1]) {
         if (w->over == CUI__WL_OVER_CONTENT && (w->scroll[0] != 0 || w->scroll[1] != 0))
             cui_input_scroll_precise(w->app->ui, -w->scroll[0], -w->scroll[1]);
-    } else if ((w->scroll_has120[0] && (((int)w->scroll120[0] % 120) != 0)) ||
-               (w->scroll_has120[1] && (((int)w->scroll120[1] % 120) != 0))) {
-        float dx_px = (w->scroll_has120[0] ? w->scroll120[0] / 120.0f : w->scroll[0] / 10.0f) * 44.0f;
-        float dy_px = (w->scroll_has120[1] ? w->scroll120[1] / 120.0f : w->scroll[1] / 10.0f) * 44.0f;
-        if (w->over == CUI__WL_OVER_CONTENT && (dx_px != 0 || dy_px != 0))
-            cui_input_scroll_precise(w->app->ui, -dx_px, -dy_px);
     } else {
         float dx = w->scroll_has120[0] ? w->scroll120[0] / 120.0f : w->scroll[0] / 10.0f;
         float dy = w->scroll_has120[1] ? w->scroll120[1] / 120.0f : w->scroll[1] / 10.0f;

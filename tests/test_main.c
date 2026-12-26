@@ -14529,6 +14529,17 @@ static float glide_row0_y(cui_ctx *ui) {
     cui_pop_id(ui);
     return r.y;
 }
+static int glide_box_rows = 40;
+static void build_glide_box_dyn(cui_ctx *ui, void *u) {
+    (void)u;
+    cui_scroll(ui, .id = "gs", .width = CUI_PX(240), .height = CUI_PX(120)) {
+        for (int i = 0; i < glide_box_rows; i++) {
+            cui_push_id_int(ui, i);
+            cui_box(ui, .id = "row", .width = CUI_FILL, .height = CUI_PX(24)) { cui_label(ui, "row"); }
+            cui_pop_id(ui);
+        }
+    }
+}
 static void test_scroll_glide_and_precise(void) {
     printf("scroll: quintic glide monotonicity, velocity chaining, precise 1:1, clamp, reduced motion\n");
     cui_ctx *ui = cui_create(NULL);
@@ -14599,6 +14610,46 @@ static void test_scroll_glide_and_precise(void) {
     run(ui, build_glide_box, NULL, 1);
     CHECK(fabsf((y0 - glide_row0_y(ui)) - (840.0f - 88.0f + 22.0f)) < 0.01f);
 
+    /* Theme motion multiplier slows glide duration consistently */
+    cui_set_reduced_motion(ui, false);
+    float old_motion = cui_theme_get(ui)->motion;
+    cui_theme_get(ui)->motion = 2.0f;
+    float base_off = y0 - glide_row0_y(ui);
+    cui_input_scroll(ui, 0, 1.0f);
+    run(ui, build_glide_box, NULL, 8);   /* 8/60 = 0.133s > 0.125s, < 0.250s */
+    float slow_off = base_off - (y0 - glide_row0_y(ui));
+    CHECK(slow_off > 10.0f && slow_off < 43.5f);
+    run(ui, build_glide_box, NULL, 12);
+    CHECK(fabsf((base_off - (y0 - glide_row0_y(ui))) - 44.0f) < 0.01f);
+    cui_theme_get(ui)->motion = old_motion;
+
+    /* Clamping an in-progress glide rebases without jumping (shrink max_y mid-glide) */
+    {
+        cui_ctx *ui2 = cui_create(NULL);
+        cui_set_viewport(ui2, 300, 200, 1);
+        glide_box_rows = 40;
+        run(ui2, build_glide_box_dyn, NULL, 2);
+        float dy0 = glide_row0_y(ui2);
+        cui_input_mouse_move(ui2, 50, 50);
+        cui_input_scroll(ui2, 0, -10.0f);   /* target = 440 */
+        run(ui2, build_glide_box_dyn, NULL, 2);   /* ~262px, well below 408 so 1-frame content_h update sees mid-glide clamp */
+        float mid_pos = dy0 - glide_row0_y(ui2);
+        CHECK(mid_pos > 150.0f && mid_pos < 360.0f);
+        glide_box_rows = 22;   /* max_y = 22*24 - 120 = 408, below target 440 */
+        float prev = mid_pos, max_jump = 0.0f;
+        for (int f = 0; f < 15; f++) {
+            run(ui2, build_glide_box_dyn, NULL, 1);
+            float cur = dy0 - glide_row0_y(ui2);
+            CHECK(cur >= prev - 0.01f && cur <= 408.01f);
+            if (f >= 2 && (cur - prev) > max_jump) max_jump = cur - prev;
+            prev = cur;
+        }
+        CHECK(max_jump < 20.0f);   /* smooth glide tail, no jump onto 408 */
+        CHECK(fabsf((dy0 - glide_row0_y(ui2)) - 408.0f) < 0.01f);
+        glide_box_rows = 40;
+        cui_destroy(ui2);
+    }
+
     /* Custom widget using cui_wheel_take receives precise scroll cleanly without double-counting */
     cui_id wid = 0x51A7E001u;
     cui_vec2 got = { 0, 0 };
@@ -14631,6 +14682,37 @@ static void build_nested_code_scroll(cui_ctx *ui, void *u) {
         }
     }
 }
+static void build_two_areas_and_wheel_region(cui_ctx *ui, void *u) {
+    cui_vec2 *got = u;
+    cui_row(ui, .gap = 10) {
+        cui_scroll(ui, .id = "area_a", .width = CUI_PX(120), .height = CUI_PX(120)) {
+            cui_box(ui, .id = "a_mark", .width = CUI_FILL, .height = CUI_PX(20)) { cui_label(ui, "A"); }
+            cui_id wid = 0x51A7E099u;
+            if (got) {
+                cui_vec2 d = { 0, 0 };
+                if (cui_wheel_take(ui, wid, &d)) *got = d;
+            }
+            cui_canvas(ui, "wr_canvas", CUI_FILL, CUI_PX(50), paint_moved_wheel, &wid, sizeof wid);
+            for (int i = 0; i < 20; i++) {
+                cui_push_id_int(ui, i);
+                cui_box(ui, .width = CUI_FILL, .height = CUI_PX(20)) { cui_label(ui, "R"); }
+                cui_pop_id(ui);
+            }
+        }
+        cui_scroll(ui, .id = "area_b", .width = CUI_PX(120), .height = CUI_PX(120)) {
+            cui_box(ui, .id = "b_mark", .width = CUI_FILL, .height = CUI_PX(20)) { cui_label(ui, "B"); }
+            cui_scroll(ui, .id = "b_horiz", .width = CUI_FILL, .height = CUI_PX(50), .horizontal = true) {
+                cui_box(ui, .id = "bh_mark", .width = CUI_PX(400), .height = CUI_PX(40)) { cui_label(ui, "H"); }
+            }
+            for (int i = 0; i < 20; i++) {
+                cui_push_id_int(ui, i);
+                cui_box(ui, .width = CUI_FILL, .height = CUI_PX(20)) { cui_label(ui, "R"); }
+                cui_pop_id(ui);
+            }
+        }
+    }
+}
+
 static void test_scroll_redraw_and_nested_lock(void) {
     printf("scroll: off-frame redraw persistence, sub-pixel accumulation, nested boundary/lock routing\n");
     cui_ctx *ui = cui_create(NULL);
@@ -14683,6 +14765,37 @@ static void test_scroll_redraw_and_nested_lock(void) {
     run(ui, build_nested_code_scroll, NULL, 1);
     float ix3 = cui_get_rect(ui, cui_make_id(ui, "inner_mark")).x;
     CHECK(ix3 < ix0 - 20.0f);
+    cui_destroy(ui);
+
+    /* Lock bias must not leak to another area; wheel regions stay eligible on +1/-1 and stop outer lock */
+    ui = cui_create(NULL);
+    cui_set_viewport(ui, 300, 200, 1);
+    cui_vec2 wgot = { 0, 0 };
+    run(ui, build_two_areas_and_wheel_region, &wgot, 2);
+    float ay0 = cui_get_rect(ui, cui_make_id(ui, "a_mark")).y;
+    float by0 = cui_get_rect(ui, cui_make_id(ui, "b_mark")).y;
+    float bhx0 = cui_get_rect(ui, cui_make_id(ui, "bh_mark")).x;
+    /* Establish vertical lock on area_a below the wheel region */
+    cui_input_mouse_move(ui, 50, 95);
+    cui_input_scroll_precise(ui, 0.0f, -10.0f);
+    run(ui, build_two_areas_and_wheel_region, &wgot, 1);
+    CHECK(cui_get_rect(ui, cui_make_id(ui, "a_mark")).y < ay0 - 5.0f);
+    /* Move into wheel region while area_a lock is active: wheel region must intercept both -1 and +1 */
+    wgot = (cui_vec2){ 0, 0 };
+    cui_input_mouse_move(ui, 50, 30);
+    cui_input_scroll(ui, 0.0f, -1.0f);
+    run(ui, build_two_areas_and_wheel_region, &wgot, 1);
+    CHECK(fabsf(wgot.y + 1.0f) < 0.01f);
+    wgot = (cui_vec2){ 0, 0 };
+    cui_input_scroll(ui, 0.0f, 1.0f);
+    run(ui, build_two_areas_and_wheel_region, &wgot, 1);
+    CHECK(fabsf(wgot.y - 1.0f) < 0.01f);
+    /* Move to unrelated area_b's horizontal scroller while area_a vertical lock is active */
+    cui_input_mouse_move(ui, 180, 45);
+    cui_input_scroll_precise(ui, -5.0f, -4.0f);
+    run(ui, build_two_areas_and_wheel_region, &wgot, 1);
+    CHECK(cui_get_rect(ui, cui_make_id(ui, "bh_mark")).x < bhx0 - 4.0f);
+    CHECK(fabsf(cui_get_rect(ui, cui_make_id(ui, "b_mark")).y - by0) < 0.01f);
     cui_destroy(ui);
 }
 

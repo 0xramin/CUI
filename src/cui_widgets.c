@@ -1230,18 +1230,19 @@ static void cui__glide_stop(cui__scroll_glide *g) {
     g->expected_target = 0.0f;
 }
 
-static void cui__glide_notch(cui__scroll_glide *g, float *pos, float *target, float delta, double now, float age, float dt) {
+static void cui__glide_notch(cui__scroll_glide *g, float *pos, float *target, float delta, double now, float age, float dt, float motion) {
     const float GLIDE_DUR = 0.125f;
     const float GLIDE_START = 2.5f;
     const float GLIDE_RUN = 0.40f;
     const float GLIDE_RESUME = 0.5f;
     const float GLIDE_TAIL = 0.15f;
     if (delta == 0.0f) return;
+    if (motion <= 0.0f) motion = 1.0f;
     int8_t dir = delta > 0.0f ? 1 : -1;
     float since = (age > 0.0f && age < dt) ? age : (age > 0.0f ? dt : 0.0f);
     double at = now - (double)since;
     bool has_pause = g->has_notch && g->last_dir == dir && (at - g->last_at) >= 0.0 && (at - g->last_at) <= (double)GLIDE_RUN;
-    float pause = has_pause ? (float)(at - g->last_at) : 0.0f;
+    float pause = has_pause ? (float)(at - g->last_at) / motion : 0.0f;
     g->has_notch = true;
     g->last_dir = dir;
     g->last_at = at;
@@ -1253,7 +1254,7 @@ static void cui__glide_notch(cui__scroll_glide *g, float *pos, float *target, fl
     if (g->active && g->distance * delta > 0.0f) {
         float before = cui__glide_left(g);
         float adv = g->since > 0.0f ? g->since : dt;
-        float step = adv - since;
+        float step = (adv - since) / motion;
         if (step > 0.0f) {
             g->elapsed += step;
             if (g->elapsed > g->duration) g->elapsed = g->duration;
@@ -1297,9 +1298,15 @@ static void cui__glide_clamp(cui__scroll_glide *g, float *pos, float *target, fl
             *pos = *target = clamped;
             cui__glide_stop(g);
         } else {
-            *target = clamped;
-            g->distance = new_dist;
-            g->expected_target = clamped;
+            float rem_frac = g->duration > 0.0f ? (1.0f - cui__glide_ease(g->elapsed / g->duration, g->start)) : 0.0f;
+            if (rem_frac <= 1e-4f) {
+                *pos = *target = clamped;
+                cui__glide_stop(g);
+            } else {
+                *target = clamped;
+                g->distance = new_dist / rem_frac;
+                g->expected_target = clamped;
+            }
         }
     } else {
         *target = clamped;
@@ -1323,7 +1330,7 @@ static void cui__glide_advance(cui_ctx *ui, cui__scroll_glide *g, float *pos, fl
         return;
     }
     float before = cui__glide_left(g);
-    float step = g->since > 0.0f ? g->since : ui->step;
+    float step = (g->since > 0.0f ? g->since : ui->step) / ui->theme.motion;
     g->since = 0.0f;
     g->elapsed += step;
     if (g->elapsed >= g->duration) {
@@ -1364,7 +1371,7 @@ int cui__scroll_begin_ex(cui_ctx *ui, cui_id id, const cui_box *box, bool horizo
                 cui__glide_stop(&st->glide_y);
                 st->ty = st->y = cui__clampf(st->ty - notch_dy * line, 0.0f, max_y);
             } else {
-                cui__glide_notch(&st->glide_y, &st->y, &st->ty, -notch_dy * line, ui->time, ui->scroll_in.age, ui->step);
+                cui__glide_notch(&st->glide_y, &st->y, &st->ty, -notch_dy * line, ui->time, ui->scroll_in.age, ui->step, ui->theme.motion);
             }
             st->last_activity = ui->time;
             ui->scroll_in.notch_dy = 0.0f;
@@ -1388,7 +1395,7 @@ int cui__scroll_begin_ex(cui_ctx *ui, cui_id id, const cui_box *box, bool horizo
                 cui__glide_stop(&st->glide_x);
                 st->tx = st->x = cui__clampf(st->tx - notch_dx * line, 0.0f, max_x);
             } else {
-                cui__glide_notch(&st->glide_x, &st->x, &st->tx, -notch_dx * line, ui->time, ui->scroll_in.age, ui->step);
+                cui__glide_notch(&st->glide_x, &st->x, &st->tx, -notch_dx * line, ui->time, ui->scroll_in.age, ui->step, ui->theme.motion);
             }
             st->last_activity = ui->time;
             if (sideways_n) { ui->scroll_in.notch_dy = 0.0f; ui->scroll_dy = ui->scroll_in.px_dy / line; }
