@@ -18,6 +18,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - Nav items: the highlight moves to the new item at once when it is chosen with the keyboard, by the app or with a very short click, or clicked with reduced motion, instead of waiting for the next input ([#270](https://github.com/yappologistic/CUI/pull/270), [#269](https://github.com/yappologistic/CUI/issues/269)).
 - Test explorer: a row stays highlighted and still while the pointer is on its run button or fold arrow. It used to flicker, and the button could not be clicked unless its row was selected ([#272](https://github.com/yappologistic/CUI/pull/272), [#271](https://github.com/yappologistic/CUI/issues/271)).
 - A click on "+N more" in the month calendar closes its open list. The press used to close the list and the release opened it again ([#282](https://github.com/yappologistic/CUI/pull/282), [#281](https://github.com/yappologistic/CUI/issues/281)).
+- The closing slash of the regex tester is at the end of its pattern field. The clear button in the filter fields of the problems panel, the log view, the test explorer and the feature flags keeps its size; it used to cover up to 140 points of the field ([#284](https://github.com/yappologistic/CUI/pull/284), [#283](https://github.com/yappologistic/CUI/issues/283)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 
