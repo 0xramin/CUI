@@ -20,6 +20,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - A click on "+N more" in the month calendar closes its open list. The press used to close the list and the release opened it again ([#282](https://github.com/yappologistic/CUI/pull/282), [#281](https://github.com/yappologistic/CUI/issues/281)).
 - The closing slash of the regex tester is at the end of its pattern field. The clear button in the filter fields of the problems panel, the log view, the test explorer and the feature flags keeps its size; it used to cover up to 140 points of the field ([#284](https://github.com/yappologistic/CUI/pull/284), [#283](https://github.com/yappologistic/CUI/issues/283)).
 - Feature flags, API explorer and stack trace: the message shown when there is nothing to list, such as "No flags match", has space around it instead of touching the frame ([#286](https://github.com/yappologistic/CUI/pull/286), [#285](https://github.com/yappologistic/CUI/issues/285)).
+- Format bar and shortcut recorder: on macOS they name the keys of a Mac. The format bar showed "Ctrl B" for Command and B, and the recorder showed "Super" while Command was held. On Windows and Linux the recorder now says "Win" there, as it does once the shortcut is recorded ([#288](https://github.com/yappologistic/CUI/pull/288), [#287](https://github.com/yappologistic/CUI/issues/287)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 
