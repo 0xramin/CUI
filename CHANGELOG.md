@@ -56,6 +56,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - macOS: the title bar of a window follows a theme that is switched while the app runs, as on Microsoft Windows; it kept the one the window was created with ([#325](https://github.com/yappologistic/CUI/pull/325)).
 - Theme switcher: it shows the theme in use also when that is set elsewhere, such as by `cui_theme_toggle` or a shortcut. The docs show how to apply its "system" choice, and the gallery app does (on the docs site the page itself sets the theme). See [Theme switcher and toggle](docs/components-more.md#theme-switcher-and-toggle) ([#320](https://github.com/yappologistic/CUI/issues/320), [#323](https://github.com/yappologistic/CUI/pull/323)).
 - Date picker: the popup is as wide as its calendar, so a wide field no longer leaves a blank strip beside the days. In a right-to-left layout it hangs from the right edge of the field ([#250](https://github.com/yappologistic/CUI/pull/250), [#249](https://github.com/yappologistic/CUI/issues/249)).
+- Context menu: the menu is as wide as its items, and at least 180 points, instead of as wide as the component that was right-clicked. So on a wide one it no longer moves away from the pointer when its items fit there ([#257](https://github.com/yappologistic/CUI/pull/257), [#255](https://github.com/yappologistic/CUI/issues/255)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 
