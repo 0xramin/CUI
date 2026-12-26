@@ -10535,6 +10535,102 @@ static void build_viz(cui_ctx *ui, void *u) {
     if (r >= 0) a->hit = r;
 }
 
+typedef struct { int count; cui_rings_opts o; cui_id id; } rings_center_app;
+static void build_rings_center(cui_ctx *ui, void *u) {
+    rings_center_app *a = u;
+    static const cui_viz_item rings[4] = { { "a", 0.8f, { 0 } }, { "b", 1.2f, { 0 } }, { "c", 0.5f, { 0 } }, { "d", 0.9f, { 0 } } };
+    cui_column(ui, .pad = 20, .align = CUI_ALIGN_START) {
+        cui_activity_rings_ex(ui, "ar", rings, a->count, &a->o);
+        a->id = cui_last_id(ui);
+    }
+}
+
+static float rings_center_width;   /* of the text that `rings_center_reach` found */
+
+/** How far the center text and its caption reach from the middle of the rings, in points: `reach[0]` above
+ * the middle, `reach[1]` below it and `reach[2]` in any direction. All are 0 if no text is drawn. */
+static void rings_center_reach(cui_ctx *ui, rings_center_app *a, float reach[3]) {
+    const char *center = a->o.center;
+    int w, h;
+    float left = 0, right = 0;
+    reach[0] = reach[1] = reach[2] = 0;
+    run(ui, build_rings_center, a, 150);
+    cui_rect r = cui_get_rect(ui, a->id);
+    unsigned char *with = render_px(ui, &w, &h);
+    a->o.center = NULL;
+    run(ui, build_rings_center, a, 1);
+    unsigned char *without = render_px(ui, &w, &h);
+    a->o.center = center;
+    float s = w / 800.0f, cx = r.x + r.w * 0.5f, cy = r.y + a->o.size * 0.5f;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        const unsigned char *p = with + ((size_t)y * w + x) * 4, *q = without + ((size_t)y * w + x) * 4;
+        if (abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]) < 90) continue;
+        float dx = (x + 0.5f) / s - cx, dy = (y + 0.5f) / s - cy;
+        reach[0] = fmaxf(reach[0], -dy);
+        reach[1] = fmaxf(reach[1], dy);
+        reach[2] = fmaxf(reach[2], hypotf(dx, dy));
+        left = fmaxf(left, -dx);
+        right = fmaxf(right, dx);
+    }
+    rings_center_width = left + right;
+    CHECK(fabsf(left - right) < 2.5f);   /* a tabular 1 has space on its left */
+    free(with);
+    free(without);
+}
+
+static void test_rings_center(void) {
+    printf("activity rings: the center text keeps clear of the innermost ring\n");
+    static const struct { int count; float size, thickness; const char *center, *caption; } cases[] = {
+        { 1, 170, 0, "82%", "of goal" }, { 2, 170, 0, "82%", "of goal" }, { 3, 170, 0, "82%", "of goal" }, { 3, 170, 0, "82%", NULL },
+        { 2, 110, 0, "82%", "of goal" }, { 4, 300, 0, "1,240", "steps" }, { 2, 170, 30, "82%", "of goal" }, { 1, 120, 0, "12,480", "of the weekly goal" },
+    };
+    cui_ctx *ui = new_ctx();
+    cui_set_viewport(ui, 800, 600, 2);
+    float reach[3];
+    for (size_t k = 0; k < sizeof cases / sizeof *cases; k++) {
+        rings_center_app a = { cases[k].count, { .size = cases[k].size, .thickness = cases[k].thickness, .center = cases[k].center, .caption = cases[k].caption }, 0 };
+        float th = a.o.thickness > 0 ? a.o.thickness : fmaxf(8, a.o.size * 0.1f), hole = a.o.size * 0.5f - th - (a.count - 1) * (th + 3);
+        rings_center_reach(ui, &a, reach);
+        CHECK(reach[2] > 5);
+        CHECK(reach[2] < hole - 2.5f);
+        /* the block of text sits in the middle; the tails of letters reach a little lower */
+        CHECK(fabsf(reach[0] - reach[1]) < 4);
+    }
+
+    /* where the caption can't be read, the value stands alone in the middle */
+    rings_center_app a = { 3, { .size = 170, .center = "82%", .caption = "of the weekly goal" }, 0 };
+    rings_center_reach(ui, &a, reach);
+    CHECK(reach[2] > 5 && fabsf(reach[0] - reach[1]) < 1.5f);
+
+    /* empty text and rings that leave no room */
+    a.o.center = "";
+    rings_center_reach(ui, &a, reach);
+    CHECK(reach[2] == 0);
+    a = (rings_center_app){ 4, { .size = 100, .thickness = 20, .center = "82%", .caption = "of goal" }, 0 };
+    rings_center_reach(ui, &a, reach);
+    CHECK(isfinite(reach[2]) && reach[2] < 20);
+
+    /* a small ring with room for both lines keeps the caption at its usual size */
+    a = (rings_center_app){ 1, { .size = 96, .center = "8", .caption = "of goal" }, 0 };
+    rings_center_reach(ui, &a, reach);
+    CHECK_NEAR(rings_center_width, cui_measure_text(ui, CUI_FONT_BODY, cui_theme_get(ui)->text_xs, "of goal", -1).width, 1.5f);
+
+    /* a theme without a size for the caption */
+    float xs = cui_theme_get(ui)->text_xs;
+    cui_theme_get(ui)->text_xs = 0;
+    a = (rings_center_app){ 3, { .size = 170, .center = "1,240,000,000", .caption = "of goal" }, 0 };
+    rings_center_reach(ui, &a, reach);
+    CHECK(isfinite(reach[2]) && reach[2] > 5);
+    cui_theme_get(ui)->text_xs = xs;
+
+    /* larger text for the user, the same room */
+    cui_theme_get(ui)->font_scale = 1.5f;
+    a = (rings_center_app){ 3, { .size = 170, .center = "82%", .caption = "of goal" }, 0 };
+    rings_center_reach(ui, &a, reach);
+    CHECK(reach[2] > 5 && reach[2] < 28 - 2.5f);
+    cui_destroy(ui);
+}
+
 /** Build one chart whose values sit where one is below the float spacing. */
 static void build_large_range(cui_ctx *ui, void *u) {
     const int *kind = u;
@@ -15561,6 +15657,7 @@ int main(void) {
     test_timeline();
     test_media();
     test_viz();
+    test_rings_center();
     test_large_chart_ranges();
     test_donut_shorter_list();
     test_motion();

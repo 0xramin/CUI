@@ -2344,8 +2344,8 @@ typedef struct cui_rings_opts {
     int _;
     float size;
     float thickness;           /* width of each ring in points; 0 uses a tenth of `size`, at least 8 */
-    const char *center;        /* large text in the middle of the rings, e.g. a total */
-    const char *caption;       /* small muted text under `center`; shown only with `center` */
+    const char *center;        /* large text in the middle of the rings, e.g. a total; smaller where many or thick rings leave little room */
+    const char *caption;       /* small muted text under `center`; shown only with `center`, and if there is room to read it */
     bool legend;               /* names and shares beside the rings */
 } cui_rings_opts;
 CUI_API int cui_activity_rings_ex(cui_ctx *ui, const char *id, const cui_viz_item *rings, int count, const cui_rings_opts *opts);

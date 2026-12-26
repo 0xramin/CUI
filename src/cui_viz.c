@@ -1536,14 +1536,45 @@ typedef struct { cui_viz_item *items; int count; cui_rings_opts o; float size, t
 #define CUI__RING_LEGEND_GAP 28
 #define CUI__RING_ROW 26
 
+/** The center text and its caption, in the circle of radius `room` that the rings leave free, with a margin
+ * around them. Text that doesn't fit gets smaller; a caption that would be too small to read is left out. */
+static void cui__rings_center(cui_ctx *ui, const cui__rings_paint *p, cui_vec2 c, float room) {
+    const char *caption = p->o.caption && *p->o.caption ? p->o.caption : NULL;
+    float full = cui__fs(ui, p->size * 0.16f), xs = cui__fs(ui, ui->theme.text_xs), legible = cui__fs(ui, 9);
+    if (full <= 0) return;
+    float ratio = CUI_MAX(0.62f, xs / full);   /* the caption gets smaller only once the value is close to its size */
+    room -= CUI_MAX(4.0f, room * 0.2f);
+    float fv = full, fc, cap, h;
+    for (;;) {
+        fc = CUI_CLAMP(fv * ratio, CUI_MIN(xs, legible), xs);
+        cap = cui__font_cap_height(ui, CUI_FONT_DISPLAY, fv);
+        h = cap + (caption ? fv * 0.25f + cui__font_cap_height(ui, CUI_FONT_BODY, fc) : 0);
+        float w = cui__text_width(ui, CUI_FONT_DISPLAY, fv, p->o.center, -1, true);
+        if (caption) w = CUI_MAX(w, cui__text_width(ui, CUI_FONT_BODY, fc, caption, -1, false));
+        /* the corners of the block of both lines, whose middle is the middle of the rings */
+        if (hypotf(w, h) * 0.5f <= room) break;
+        float least = CUI_MIN(full, caption ? legible * 1.2f : legible);
+        if (fv > least) fv = CUI_MAX(least, fv * 0.97f);
+        else if (caption) { caption = NULL; fv = full; }
+        else break;
+    }
+    /* cui__draw_text_at centers the line, so go from the baseline to the middle of it */
+    float vy = c.y - h * 0.5f + cap - cui__font_ascent(ui, CUI_FONT_DISPLAY, fv) + cui__font_line_height(ui, CUI_FONT_DISPLAY, fv) * 0.5f;
+    cui__draw_text_at(ui, CUI_FONT_DISPLAY, fv, c.x, vy, CUI__AT_CENTER, CUI_C(ui, FOREGROUND), p->o.center, true);
+    if (!caption) return;
+    float cy = c.y + h * 0.5f - cui__font_ascent(ui, CUI_FONT_BODY, fc) + cui__font_line_height(ui, CUI_FONT_BODY, fc) * 0.5f;
+    cui__draw_text_at(ui, CUI_FONT_BODY, fc, c.x, cy, CUI__AT_CENTER, CUI_C(ui, TEXT_MUTED), caption, false);
+}
+
 static void cui__paint_rings(cui_ctx *ui, cui_node *n, void *data) {
     cui__rings_paint *p = data;
     cui_rect r = n->rect;
     cui_vec2 c = { r.x + (p->o.legend ? p->size * 0.5f : r.w * 0.5f), r.y + p->size * 0.5f };
-    float a0 = -CUI_PI * 0.5f;
+    float a0 = -CUI_PI * 0.5f, hole = p->size * 0.5f;
     for (int k = 0; k < p->count; k++) {
         float rad = p->size * 0.5f - p->th * 0.5f - k * (p->th + 3);
         if (rad <= p->th * 0.5f) break;
+        hole = rad - p->th * 0.5f;
         cui_color col = cui__viz_color(ui, p->items[k].color, k);
         bool dim = p->hover >= 0 && p->tip.alpha > 0.01f && k != p->hover;
         if (dim) col = cui_mix(col, CUI_C(ui, SURFACE), 0.4f * p->tip.alpha);
@@ -1570,11 +1601,7 @@ static void cui__paint_rings(cui_ctx *ui, cui_node *n, void *data) {
         cui_vec2 tip = { c.x + cosf(a1) * rad, c.y + sinf(a1) * rad };
         cui_draw_circle(ui, tip, p->th * 0.5f, col);
     }
-    if (p->o.center) {
-        float fd = cui__fs(ui, p->size * 0.16f);
-        cui__draw_text_at(ui, CUI_FONT_DISPLAY, fd, c.x, c.y - (p->o.caption ? 7 : 0), CUI__AT_CENTER, CUI_C(ui, FOREGROUND), p->o.center, true);
-        if (p->o.caption) cui__draw_text_at(ui, CUI_FONT_BODY, cui__fs(ui, ui->theme.text_xs), c.x, c.y + fd * 0.55f, CUI__AT_CENTER, CUI_C(ui, TEXT_MUTED), p->o.caption, false);
-    }
+    if (p->o.center && *p->o.center) cui__rings_center(ui, p, c, hole);
     if (p->o.legend) {   /* outer ring first, as the rings read from the outside in */
         float fs = cui__fs(ui, ui->theme.text_sm);
         float lx = r.x + p->size + CUI__RING_LEGEND_GAP, ly = c.y - p->count * CUI__RING_ROW * 0.5f + CUI__RING_ROW * 0.5f;
