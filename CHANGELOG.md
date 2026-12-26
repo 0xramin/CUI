@@ -44,6 +44,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - Timeline editor: zooming while a key or a clip is dragged no longer changes its time ([#311](https://github.com/yappologistic/CUI/pull/311)).
 - Candlestick chart: a wheel that arrives together with the pointer zooms the chart instead of scrolling the page ([#311](https://github.com/yappologistic/CUI/pull/311)).
 - Two kinds of component that use the same id one after the other, as when an app switches views, no longer crash: the second starts from zeroed state instead of reading that of the first ([#251](https://github.com/yappologistic/CUI/issues/251)).
+- macOS: an app that closes its window under the pointer and goes on running, such as to open another one, no longer crashes ([#252](https://github.com/yappologistic/CUI/issues/252)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 
