@@ -1013,6 +1013,16 @@ int cui__text_field(cui_ctx *ui, cui_id id, char *buf, size_t cap, const cui_inp
         ui->nodes[st_].line_height = 1.3f;
         ui->nodes[st_].self_align = CUI_ALIGN_CENTER;
     }
+    if (o->badge && *o->badge) {
+        cui_badge_opts bo;
+        memset(&bo, 0, sizeof bo);
+        bo.tone = o->badge_tone;
+        bo.size = o->size == CUI_SIZE_LG ? CUI_SIZE_MD : CUI_SIZE_SM;
+        cui_badge_ex(ui, o->badge, &bo);
+        if (style == CUI__FIELD_BOXED) {
+            ui->nodes[box].pad[1] = (!multiline && o->size == CUI_SIZE_SM) ? 5 : (!multiline && o->size == CUI_SIZE_LG) ? 10 : 8;
+        }
+    }
     /* trailing affordances */
     if (o->clearable && len > 0 && !disabled && !o->read_only) {
         cui_button_opts bo;

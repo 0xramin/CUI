@@ -264,7 +264,9 @@ static void page_inputs(cui_ctx *ui, gallery *g) {
     cui_card(ui, .gap = 16) {
         cui_box(ui, .dir = CUI_GRID, .columns = 2, .min_column_width = 260, .gap = 16) {
             cui_input(ui, "name", g->name, sizeof g->name, .label = "Full name", .placeholder = "Maya Okafor");
-            cui_input(ui, "email", g->email, sizeof g->email, .label = "Email", .icon = CUI_ICON_AT_SIGN, .hint = "We never share your email.");
+            cui_input(ui, "email", g->email, sizeof g->email, .label = "Email", .icon = CUI_ICON_AT_SIGN, .hint = "We never share your email.",
+                      .badge = strchr(g->email, '@') ? "Verified" : "Optional",
+                      .badge_tone = strchr(g->email, '@') ? CUI_TONE_SUCCESS : CUI_TONE_NEUTRAL);
             cui_input(ui, "password", g->password, sizeof g->password, .label = "Password", .password = true, .placeholder = "At least 8 characters",
                       .error = (g->password[0] && strlen(g->password) < 8) ? "Use 8 or more characters." : NULL);
             cui_search(ui, "search", g->search, sizeof g->search, .label = "Search", .placeholder = "Search projects");

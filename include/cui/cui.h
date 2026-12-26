@@ -714,6 +714,11 @@ typedef enum cui_button_variant {
 
 typedef enum cui_control_size { CUI_SIZE_MD = 0, CUI_SIZE_SM, CUI_SIZE_LG } cui_control_size;
 
+typedef enum cui_tone {
+    CUI_TONE_NEUTRAL = 0, CUI_TONE_INFO, CUI_TONE_SUCCESS, CUI_TONE_WARNING, CUI_TONE_DANGER,
+    CUI_TONE_VIOLET, CUI_TONE_TEAL, CUI_TONE_ROSE, CUI_TONE_ACCENT
+} cui_tone;
+
 typedef struct cui_button_opts {
     int _;
     cui_button_variant variant;
@@ -789,6 +794,8 @@ typedef struct cui_input_opts {
     float height;              /* textarea: height in points; negative fills the space */
     const char *prefix;        /* muted text before the value, e.g. "$" or "https://" */
     const char *suffix;        /* muted text after the value, e.g. "USD" or "kg" */
+    const char *badge;         /* small badge at the trailing edge of the field, colored by `badge_tone`; `NULL` for none */
+    cui_tone badge_tone;
 } cui_input_opts;
 
 /* Single line text field. Returns CUI_CHANGED / CUI_SUBMITTED (Enter) flags. */
@@ -987,11 +994,6 @@ typedef enum cui_side { CUI_SIDE_RIGHT = 0, CUI_SIDE_LEFT, CUI_SIDE_BOTTOM, CUI_
 typedef struct cui_sheet_opts { int _; cui_side side; float size; const char *description; } cui_sheet_opts;
 CUI_API bool cui_sheet_begin(cui_ctx *ui, const char *title, bool *open, const cui_sheet_opts *opts);
 CUI_API void cui_sheet_end(cui_ctx *ui);
-
-typedef enum cui_tone {
-    CUI_TONE_NEUTRAL = 0, CUI_TONE_INFO, CUI_TONE_SUCCESS, CUI_TONE_WARNING, CUI_TONE_DANGER,
-    CUI_TONE_VIOLET, CUI_TONE_TEAL, CUI_TONE_ROSE, CUI_TONE_ACCENT
-} cui_tone;
 
 typedef struct cui_toast_opts {
     int _;

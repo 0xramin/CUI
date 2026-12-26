@@ -834,6 +834,74 @@ static void test_disabled_password_reveal(void) {
     cui_destroy(ui);
 }
 
+typedef struct {
+    char text[64];
+    const char *badge;
+    cui_tone badge_tone;
+    int kind;   /* 0: cui_input, 1: cui_search, 2: cui_textarea */
+    int flags;
+} input_badge_ctx;
+
+static void build_input_badge(cui_ctx *ui, void *user) {
+    input_badge_ctx *b = user;
+    if (b->kind == 1) {
+        b->flags |= cui_search(ui, "badge_field", b->text, sizeof b->text,
+                               .placeholder = "Search", .width = CUI_PX(300),
+                               .badge = b->badge, .badge_tone = b->badge_tone);
+    } else if (b->kind == 2) {
+        b->flags |= cui_textarea(ui, "badge_field", b->text, sizeof b->text,
+                                 .placeholder = "Type here", .width = CUI_PX(300), .height = 56,
+                                 .badge = b->badge, .badge_tone = b->badge_tone);
+    } else {
+        b->flags |= cui_input(ui, "badge_field", b->text, sizeof b->text,
+                              .placeholder = "Type here", .width = CUI_PX(300),
+                              .badge = b->badge, .badge_tone = b->badge_tone);
+    }
+}
+
+static uint64_t input_badge_pixels(cui_ctx *ui) {
+    enum { width = 320, height = 64, stride = width * 4 };
+    unsigned char pixels[height * stride];
+    cui_sw_render(g_sw, cui_get_draw_data(ui), pixels, width, height, stride, CUI_SW_RGBA);
+    uint64_t hash = 0;
+    for (int i = 0; i < height * stride; i++) hash = hash * 31 + pixels[i];
+    return hash;
+}
+
+static void test_input_badge(void) {
+    printf("text field: trailing badge renders and honors tone across input variants\n");
+    for (int kind = 0; kind < 3; kind++) {
+        cui_ctx *ui = new_ctx();
+        cui_set_viewport(ui, 320, 64, 1);
+        input_badge_ctx b = { "hello", NULL, CUI_TONE_NEUTRAL, kind, 0 };
+        run(ui, build_input_badge, &b, 2);
+        uint64_t none = input_badge_pixels(ui);
+
+        b.badge = "";
+        run(ui, build_input_badge, &b, 2);
+        CHECK(input_badge_pixels(ui) == none);
+
+        b.badge = "Verified";
+        b.badge_tone = CUI_TONE_NEUTRAL;
+        run(ui, build_input_badge, &b, 2);
+        uint64_t neutral = input_badge_pixels(ui);
+        CHECK(neutral != none);
+
+        b.badge_tone = CUI_TONE_SUCCESS;
+        run(ui, build_input_badge, &b, 2);
+        uint64_t success = input_badge_pixels(ui);
+        CHECK(success != neutral);
+
+        click_at(ui, build_input_badge, &b, 48, 18);
+        b.flags = 0;
+        cui_input_text(ui, "!");
+        run(ui, build_input_badge, &b, 1);
+        CHECK((b.flags & CUI_CHANGED) != 0);
+        CHECK(strchr(b.text, '!') != NULL);
+        cui_destroy(ui);
+    }
+}
+
 typedef struct { char text[96]; bool password; cui_id id; } password_area_ctx;
 
 /** Draw a password text area, narrow enough that its text takes several lines. */
@@ -15509,6 +15577,7 @@ int main(void) {
     test_toggles_and_slider();
     test_text_input();
     test_disabled_password_reveal();
+    test_input_badge();
     test_password_text_area();
     test_long_password_positions();
     test_empty_field_caret();

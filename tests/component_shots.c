@@ -78,7 +78,7 @@ SCENE(slider) {
 }
 SCENE(inputs) {
     cui_box(ui, .dir = CUI_GRID, .columns = 2, .min_column_width = 240, .gap = 16, UPTO(620)) {
-        cui_input(ui, "name", s_name, sizeof s_name, .label = "Name");
+        cui_input(ui, "name", s_name, sizeof s_name, .label = "Name", .badge = "Verified", .badge_tone = CUI_TONE_SUCCESS);
         cui_input(ui, "email", s_email, sizeof s_email, .label = "Email", .icon = CUI_ICON_MAIL, .placeholder = "you@company.com", .hint = "Used to sign in and for receipts.");
         cui_input(ui, "pw", s_pw, sizeof s_pw, .label = "Password", .password = true, .error = "Use 8 or more characters.");
         cui_search(ui, "q", s_search, sizeof s_search, .label = "Search");
