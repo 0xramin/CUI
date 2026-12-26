@@ -5578,7 +5578,8 @@ CUI_API bool cui_pinch_take(cui_ctx *ui, cui_id id, float *scale);
  * State not used for about 300 frames is freed (and zeroed again if it comes
  * back), so it suits what can be rebuilt. For resources held in it, such as
  * textures, set a function that frees them: it runs when the state goes or
- * the context is destroyed. */
+ * the context is destroyed. Ask for one size per id: a different size frees
+ * the state (running that function) and returns new zeroed memory. */
 CUI_API void *cui_state(cui_ctx *ui, cui_id id, size_t size);
 CUI_API void cui_state_on_free(cui_ctx *ui, cui_id id, void (*fn)(cui_ctx *ui, void *data));
 

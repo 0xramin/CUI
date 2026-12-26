@@ -359,6 +359,16 @@ static cui_state_entry *cui__state_find(cui_ctx *ui, cui_id id) {
     return NULL;
 }
 
+/* Free what an entry's data owns and the data itself. */
+static void cui__state_drop_data(cui_ctx *ui, cui_state_entry *e) {
+    if (e->dtor && e->data) e->dtor(ui, e->data);
+    if (ui->edit && (void *)ui->edit == e->data) ui->edit = NULL;
+    cui__free(ui, e->data);
+    e->data = NULL;
+    e->size = 0;
+    e->dtor = NULL;
+}
+
 cui_state_entry *cui__state_entry(cui_ctx *ui, cui_id id) {
     cui_state_entry *e = cui__state_find(ui, id);
     if (e) { e->last_frame = ui->frame; return e; }
@@ -400,8 +410,22 @@ float cui__hover_fade(cui_ctx *ui, cui_id id, bool on, float duration) {
     return *v;
 }
 
+/* Bytes that grow to `size` and keep what they held: for buffers whose size varies. */
+void *cui__state_buf(cui_ctx *ui, cui_id id, size_t size) {
+    cui_state_entry *e = cui__state_entry(ui, id);
+    if (e->size < size) {
+        e->data = cui__realloc(ui, e->data, size);
+        memset((char *)e->data + e->size, 0, size - e->size);
+        e->size = size;
+    }
+    return e->data;
+}
+
+/* A request at another size comes from another component that reuses the id:
+ * reading the old bytes as its struct corrupts memory, so it starts from zero. */
 void *cui_state(cui_ctx *ui, cui_id id, size_t size) {
     cui_state_entry *e = cui__state_entry(ui, id);
+    if (e->data && e->size != size) cui__state_drop_data(ui, e);
     if (e->size < size) {
         e->data = cui__realloc(ui, e->data, size);
         memset((char *)e->data + e->size, 0, size - e->size);
@@ -447,8 +471,7 @@ static void cui__state_gc(cui_ctx *ui) {
         int *link = &ui->state_buckets[b];
         while (*link >= 0 && *link != i) link = &ui->states[*link].next;
         if (*link == i) *link = e->next;
-        if (e->dtor && e->data) e->dtor(ui, e->data);
-        cui__free(ui, e->data);
+        cui__state_drop_data(ui, e);
         memset(e, 0, sizeof *e);
         e->next = ui->state_free;
         ui->state_free = i;
