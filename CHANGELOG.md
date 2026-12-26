@@ -7,6 +7,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 ### Fixed
 
 - Key-value editor: the checkboxes are level with the middle of their rows ([#258](https://github.com/yappologistic/CUI/pull/258), [#256](https://github.com/yappologistic/CUI/issues/256)).
+- Filter bar: opening the Filter menu no longer changes the height of the bar, and the last item of the menu is centered in its row ([#260](https://github.com/yappologistic/CUI/pull/260), [#259](https://github.com/yappologistic/CUI/issues/259)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 
