@@ -77,6 +77,8 @@ typedef struct cui__win32_vblank {
     bool active;
     bool failed;
     bool shutdown;
+    bool exited;
+    bool worker_owns_cleanup;
 } cui__win32_vblank;
 
 typedef struct {
@@ -1551,6 +1553,14 @@ static DWORD cui__win32_wait_mask(void) {
     return QS_KEY | QS_MOUSE | QS_POSTMESSAGE | QS_TIMER | QS_PAINT | QS_SENDMESSAGE | QS_HOTKEY | QS_ALLPOSTMESSAGE;
 }
 
+static void cui__win32_vblank_free(cui__win32_vblank *vb) {
+    if (vb->thread) CloseHandle(vb->thread);
+    if (vb->timer) CloseHandle(vb->timer);
+    if (vb->event) CloseHandle(vb->event);
+    DeleteCriticalSection(&vb->lock);
+    free(vb);
+}
+
 static DWORD WINAPI cui__win32_vblank_thread(LPVOID param) {
     cui__win32_vblank *vb = (cui__win32_vblank *)param;
     double prev_tick = 0.0;
@@ -1600,6 +1610,11 @@ static DWORD WINAPI cui__win32_vblank_thread(LPVOID param) {
         LeaveCriticalSection(&vb->lock);
         SetEvent(vb->event);
     }
+    EnterCriticalSection(&vb->lock);
+    vb->exited = true;
+    bool self_free = vb->worker_owns_cleanup;
+    LeaveCriticalSection(&vb->lock);
+    if (self_free) cui__win32_vblank_free(vb);
     return 0;
 }
 
@@ -1637,13 +1652,18 @@ static void cui__win32_vblank_destroy(cui__win32 *w) {
     LeaveCriticalSection(&vb->lock);
     WakeConditionVariable(&vb->cv);
     /* Bounded shutdown: if the worker is still blocked inside DwmFlush after 250 ms,
-     * leave the tiny struct allocated so the exiting thread never touches freed memory. */
+     * hand cleanup ownership to the exiting worker thread so nothing leaks or UAFs. */
     if (WaitForSingleObject(vb->thread, 250) == WAIT_OBJECT_0) {
-        CloseHandle(vb->thread);
-        if (vb->timer) CloseHandle(vb->timer);
-        CloseHandle(vb->event);
-        DeleteCriticalSection(&vb->lock);
-        free(vb);
+        cui__win32_vblank_free(vb);
+    } else {
+        EnterCriticalSection(&vb->lock);
+        bool already_exited = vb->exited;
+        if (!already_exited) vb->worker_owns_cleanup = true;
+        LeaveCriticalSection(&vb->lock);
+        if (already_exited) {
+            WaitForSingleObject(vb->thread, INFINITE);
+            cui__win32_vblank_free(vb);
+        }
     }
 }
 

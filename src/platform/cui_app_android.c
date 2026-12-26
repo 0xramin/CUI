@@ -20,6 +20,10 @@
 
 typedef struct android_app android_app;
 
+#if defined(__ANDROID_API__) && __ANDROID_API__ >= 24
+typedef struct cui__android_chor cui__android_chor;
+#endif
+
 typedef struct {
     struct android_app *act;
     EGLDisplay egl_dpy;
@@ -33,7 +37,7 @@ typedef struct {
     int tracked_id;        /* motion pointer id that owns the mouse (-1 none) */
     bool vsync;            /* swap interval to reapply when the surface is recreated */
 #if defined(__ANDROID_API__) && __ANDROID_API__ >= 24
-    bool chor_waiting;
+    cui__android_chor *chor_pending;
     bool chor_done;
 #endif
 } cui__android;
@@ -439,11 +443,18 @@ bool cui__plat_present_part(cui_app *app, const void *bgra, int w, int h, int st
 /* ---- init / shutdown ---- */
 
 #if defined(__ANDROID_API__) && __ANDROID_API__ >= 24
+struct cui__android_chor {
+    cui__android *owner;
+};
+
 static void cui__android_chor_cb(long frameTimeNanos, void *data) {
     (void)frameTimeNanos;
-    cui__android *a = (cui__android *)data;
-    if (!a->chor_waiting) return;
-    a->chor_done = true;
+    cui__android_chor *c = (cui__android_chor *)data;
+    if (c->owner) {
+        c->owner->chor_pending = NULL;
+        c->owner->chor_done = true;
+    }
+    free(c);
 }
 
 static bool cui__android_sw_vsync_wait(cui_app *app) {
@@ -451,21 +462,27 @@ static bool cui__android_sw_vsync_wait(cui_app *app) {
     if (!a) return false;
     AChoreographer *ch = AChoreographer_getInstance();
     if (!ch) return false;
-    a->chor_done = false;
-    a->chor_waiting = true;
-    AChoreographer_postFrameCallback(ch, cui__android_chor_cb, a);
+    if (!a->chor_pending) {
+        cui__android_chor *c = malloc(sizeof *c);
+        if (!c) return false;
+        c->owner = a;
+        a->chor_pending = c;
+        a->chor_done = false;
+        AChoreographer_postFrameCallback(ch, cui__android_chor_cb, c);
+    } else {
+        a->chor_done = false;
+    }
     double start = cui__plat_now();
     while (!a->chor_done && app->running && !a->act->destroyRequested) {
         double left = 0.05 - (cui__plat_now() - start);
-        if (left <= 0.0) { a->chor_waiting = false; return false; }
+        if (left <= 0.0) return false;
         int events = 0;
         struct android_poll_source *src = NULL;
         int r = ALooper_pollOnce((int)(left * 1000.0 + 0.5), NULL, &events, (void **)&src);
         if (r >= 0 && src) src->process(a->act, src);
     }
-    a->chor_waiting = false;
     if (a->act->destroyRequested) app->running = false;
-    return true;
+    return a->chor_done;
 }
 #endif
 
@@ -515,6 +532,12 @@ void *cui__plat_native_display(cui_app *app) { (void)app; return NULL; }
 void cui__plat_shutdown(cui_app *app) {
     cui__android *a = cui__a(app);
     if (!a) return;
+#if defined(__ANDROID_API__) && __ANDROID_API__ >= 24
+    if (a->chor_pending) {
+        a->chor_pending->owner = NULL;
+        a->chor_pending = NULL;
+    }
+#endif
     cui__plat_gl_release(app);
     if (a->egl_dpy != EGL_NO_DISPLAY) eglTerminate(a->egl_dpy);
     free(a);

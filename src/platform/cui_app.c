@@ -467,7 +467,7 @@ bool cui_app_frame(cui_app *app) {
                  * in the meantime are taken in but do not start the frame early. The first frame
                  * has none before it: last_time is then when the window was created. */
                 double until = app->last_time + 1.0 / (app->desc.no_vsync && app->hz < 120 ? 120 : app->hz);
-                for (double left = until - now; left > 0.0005 && app->running; left = until - cui__plat_now())
+                for (double left = until - cui__plat_now(); left > 0.0005 && app->running; left = until - cui__plat_now())
                     cui__plat_wait(app, left);
             }
         }
