@@ -15,6 +15,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - macOS: window backdrops. `cui_app_create_with_backdrop`, `cui_app_run_with_backdrop` and `cui_app_set_backdrop` show the system's window, sidebar and popover materials, a blur or a translucent background there too. See [Window backgrounds](docs/platform.md#window-backgrounds) ([#318](https://github.com/yappologistic/CUI/issues/318), [#319](https://github.com/yappologistic/CUI/pull/319)).
 - Color picker: a field with the hex value, to type or paste a color as `#7747ff`, `7747FF` or `#74f`. The gradient editor and the property grid use the same picker, so they have it too ([#278](https://github.com/yappologistic/CUI/pull/278), [#277](https://github.com/yappologistic/CUI/issues/277)).
 - `cui_theme.spacing` scales the gaps and padding inside buttons and property inspectors. Two-column inspector rows now follow `control_md`. See [Button and inspector spacing](docs/theming.md#button-and-inspector-spacing) ([#242](https://github.com/yappologistic/CUI/pull/242), [#205](https://github.com/yappologistic/CUI/issues/205)).
+- Rows can align their children to a baseline: with `CUI_ALIGN_BASELINE`, text of any size stands on one line, also inside buttons, fields and nested boxes. See [Layout](docs/layout.md#baselines) ([#301](https://github.com/yappologistic/CUI/pull/301), [#300](https://github.com/yappologistic/CUI/issues/300)).
 
 ### Changed
 
@@ -71,6 +72,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - Menus grow with their contents up to the space inside the window margins instead of stopping at 420 points, and scroll inside the panel when the rows are taller. The wheel scrolls a long menu, Up and Down keep the highlighted row in view, and short menus keep their content-sized panel and existing spacing ([#240](https://github.com/yappologistic/CUI/pull/240)).
 - A background inside a box with `radius` and `clip` no longer shows outside the box's rounded corners. The headers of the stack trace, API explorer, feature flags, file browser, coverage, diff view, Gantt chart and waterfall did, and so did parts of the code editor and docking ([#294](https://github.com/yappologistic/CUI/pull/294), [#293](https://github.com/yappologistic/CUI/issues/293)).
 - The divider of an image comparison no longer sticks out of the rounded corners of the picture when it is near the left or right edge ([#347](https://github.com/yappologistic/CUI/pull/347), [#346](https://github.com/yappologistic/CUI/issues/346)).
+- Readout: the unit stands on the baseline of the value. It used to hang below it. In a row aligned to a baseline, readouts of different sizes line up by their values and their details: the space between the two no longer grows with the size, so a large readout is slightly shorter and a small one slightly taller ([#301](https://github.com/yappologistic/CUI/pull/301), [#300](https://github.com/yappologistic/CUI/issues/300)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 
