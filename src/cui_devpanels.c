@@ -16,7 +16,7 @@ static cui_color cui__dp_method_color(cui_ctx *ui, const char *m) {
     }
 }
 
-/** What a list says when it has nothing to show. The padding is on a box, as text nodes have none. */
+/** What a list says when it has nothing to show. */
 static void cui__dp_empty(cui_ctx *ui, const char *text, float pad_y, float pad_x) {
     int e = cui__node_new(ui, 0);
     cui_node *en = &ui->nodes[e];
