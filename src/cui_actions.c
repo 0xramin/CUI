@@ -801,6 +801,12 @@ static void cui__swipe_drag(cui_ctx *ui, cui__swipe *s) {
 static void cui__swipe_scroll(cui_ctx *ui, cui__swipe *s) {
     cui__swipe_state *st = s->st;
     bool moved = false;
+    if (ui->trackpad.cancelled == s->id && st->mode == CUI__SWIPE_SCROLL) {
+        /* the system took the swipe away: it settles, and runs nothing. The next one may begin in the same frame */
+        s->outside = true;
+        cui__swipe_release(ui, s);
+        s->outside = false;
+    }
     if (ui->scroll_target == s->id && ui->scroll_dx != 0 && st->mode != CUI__SWIPE_DRAG && !cui_is_disabled(ui)) {
         /* a swipe that chose an action is over, also while the fingers go on */
         if (st->mode == CUI__SWIPE_REST && (!ui->trackpad.owner || ui->trackpad.claimed)) cui__swipe_start(s, CUI__SWIPE_SCROLL);
@@ -812,9 +818,8 @@ static void cui__swipe_scroll(cui_ctx *ui, cui__swipe *s) {
         ui->scroll_dx = 0;
     }
     if (st->mode != CUI__SWIPE_SCROLL) return;
-    if (ui->trackpad.cancelled == s->id) s->outside = true;   /* the system took the swipe away: it settles, and runs nothing */
     /* the fingers hold the row until they lift; a wheel only stops coming */
-    if (s->outside || (ui->trackpad.owner ? ui->trackpad.owner != s->id || ui->trackpad.phase != CUI_SCROLL_FINGERS : ui->time - st->last_scroll > 0.14)) {
+    if (ui->trackpad.owner ? ui->trackpad.owner != s->id || ui->trackpad.phase != CUI_SCROLL_FINGERS : ui->time - st->last_scroll > 0.14) {
         cui__swipe_release(ui, s);
         return;
     }

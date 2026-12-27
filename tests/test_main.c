@@ -3072,20 +3072,34 @@ static void test_swipe_ended(void) {
         CHECK(a.result == -1);
         cui_destroy(ui);
     }
-    /* lifted, cancelled, and cancelled with the next touch in the same frame */
-    for (int how = 0; how < 3; how++) {
+    /* lifted, cancelled, cancelled with the next touch in the same frame, and that one cancelled too */
+    for (int how = 0; how < 4; how++) {
         swipe_mark_ctx a;
         cui_ctx *ui = swipe_mark_open(&a);
         cui_input_mouse_move(ui, a.row.x + a.row.w - 20, a.row.y + a.row.h / 2); run(ui, build_swipe_mark, &a, 1);
         cui_input_scroll_phase(ui, CUI_SCROLL_FINGERS);
         swipe_scroll(ui, &a, -a.row.w * 0.08f, 10);
         cui_input_scroll_phase(ui, how ? CUI_SCROLL_CANCELLED : CUI_SCROLL_MOMENTUM);
-        if (how == 2) cui_input_scroll_phase(ui, CUI_SCROLL_FINGERS);
+        if (how >= 2) cui_input_scroll_phase(ui, CUI_SCROLL_FINGERS);
+        if (how == 3) cui_input_scroll_phase(ui, CUI_SCROLL_CANCELLED);
         run(ui, build_swipe_mark, &a, 60);
         CHECK(a.result == (how ? -1 : 100));
         CHECK_NEAR(swipe_offset(ui, &a), how ? -swipe_reveal(ui) : 0, 1.01);
         cui_destroy(ui);
     }
+    /* the touch after a cancelled swipe moves the row from its first point on, also when no frame came between */
+    swipe_mark_ctx b;
+    cui_ctx *next = swipe_mark_open(&b);
+    cui_input_mouse_move(next, b.row.x + b.row.w - 20, b.row.y + b.row.h / 2); run(next, build_swipe_mark, &b, 1);
+    cui_input_scroll_phase(next, CUI_SCROLL_FINGERS);
+    swipe_scroll(next, &b, -b.row.w * 0.08f, 10);
+    const float from = swipe_offset(next, &b);
+    cui_input_scroll_phase(next, CUI_SCROLL_CANCELLED);
+    cui_input_scroll_phase(next, CUI_SCROLL_FINGERS);
+    swipe_scroll(next, &b, 10, 8);
+    CHECK_NEAR(swipe_offset(next, &b), from + 80, 1.01);
+    CHECK(b.result == -1);
+    cui_destroy(next);
 }
 
 typedef struct { cui_input_event events[16]; int count; } swipe_queue;
@@ -3094,6 +3108,23 @@ static bool swipe_capture(cui_ctx *ui, const cui_input_event *event, void *user)
     swipe_queue *q = user;
     if (q->count < 16) q->events[q->count++] = *event;
     return true;
+}
+
+/** Points held back until the direction is known are gone when the pointer leaves, also from the sum of the way. */
+static void test_swipe_left_undecided(void) {
+    printf("swipe actions: a swipe that goes on after the pointer was away starts there\n");
+    swipe_mark_ctx a;
+    cui_ctx *ui = swipe_mark_open(&a);
+    const float x = a.row.x + a.row.w - 20, y = a.row.y + a.row.h / 2;
+    cui_input_mouse_move(ui, x, y); run(ui, build_swipe_mark, &a, 1);
+    cui_input_scroll_phase(ui, CUI_SCROLL_FINGERS);
+    swipe_scroll(ui, &a, -4, 1);
+    CHECK_NEAR(swipe_offset(ui, &a), 0, 0.01);
+    cui_input_mouse_leave(ui);
+    cui_input_mouse_move(ui, x, y);
+    swipe_scroll(ui, &a, -20, 1);
+    CHECK_NEAR(swipe_offset(ui, &a), -20, 0.51);
+    cui_destroy(ui);
 }
 
 /** A host that queues input and hands it on later gets the same swipe. */
@@ -17091,6 +17122,7 @@ int main(void) {
     test_swipe_flick();
     test_swipe_reverse();
     test_swipe_ended();
+    test_swipe_left_undecided();
     test_swipe_replayed();
     test_swipe_neighbors();
     test_swipe_direction();
