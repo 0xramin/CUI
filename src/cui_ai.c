@@ -20,7 +20,7 @@ static bool cui__fold_body_begin(cui_ctx *ui, cui_id id, cui__fold_state *st, bo
     cui_node *cn = &ui->nodes[clip];
     cn->flags |= CUI_NF_CLIP;
     cn->w = CUI_FILL;
-    if (t < 0.999f) cn->fold_h = 1 - t;
+    if (t < 0.999f) cn->folded = 1 - t;
     cn->opacity = CUI_MAX(0.001f, t);
     cui__open(ui, clip);
     int content = cui__node_new(ui, cid);

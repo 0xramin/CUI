@@ -240,7 +240,7 @@ bool cui_expandable_card_begin(cui_ctx *ui, const char *title, bool *open, const
     cui_node *cn = &ui->nodes[clip];
     cn->flags |= CUI_NF_CLIP;
     cn->w = CUI_FILL;
-    if (t < 0.999f) cn->fold_h = 1 - t;
+    if (t < 0.999f) cn->folded = 1 - t;
     cn->opacity = CUI_MAX(0.001f, t);
     cui__open(ui, clip);
     int content = cui__node_new(ui, cid);
@@ -376,7 +376,7 @@ int cui_toc(cui_ctx *ui, const char *scroll_id, const cui_toc_item *items, int c
 /* Banner                                                                   */
 /* ------------------------------------------------------------------------ */
 
-typedef struct { cui_spring t; float h; bool init; } cui__banner_state;
+typedef struct { cui_spring t; bool init; } cui__banner_state;
 typedef struct { cui_color c; } cui__line_paint;
 static void cui__paint_bottom_line(cui_ctx *ui, cui_node *n, void *data) {
     cui__line_paint *p = data;
@@ -397,14 +397,13 @@ bool cui_banner_ex(cui_ctx *ui, const char *text, bool *open, const cui_banner_o
     if (t <= 0.002f && !shown) return false;
     cui_id inner_id = id ^ 0x1u;
     cui_rect ir = cui__prev_rect(ui, inner_id);
-    if (ir.h > 0) st->h = ir.h;
     cui_tone tone = o->tone ? o->tone : CUI_TONE_ACCENT;
     cui_color tc = cui__tone_color(ui, tone);
     int clip = cui__node_new(ui, id);
     cui_node *cn = &ui->nodes[clip];
     cn->w = CUI_FILL; cn->self_align = CUI_ALIGN_STRETCH;
     cn->flags |= CUI_NF_CLIP;
-    if (t < 0.999f) { cn->h = CUI_PX(st->h * t); cn->folded = 1 - t; }   /* measured in its first frame */
+    if (t < 0.999f) cn->folded = 1 - t;
     cui__open(ui, clip);
     int row = cui__node_new(ui, inner_id);
     cui_node *rn = &ui->nodes[row];
@@ -646,11 +645,10 @@ int cui_checklist_ex(cui_ctx *ui, const char *id_str, cui_check_step *steps, int
         ui->nodes[tt].line_height = 1.45f;
         if (ot > 0.001f && (s->description || s->action)) {
             cui_id bid = sid ^ 0xB0u;
-            cui_rect br = cui__prev_rect(ui, bid);
             int clip = cui__node_new(ui, 0);
             ui->nodes[clip].flags |= CUI_NF_CLIP;
             ui->nodes[clip].w = CUI_FILL;
-            if (ot < 0.999f) { ui->nodes[clip].h = CUI_PX(br.h * ot); ui->nodes[clip].folded = 1 - ot; }   /* measured in its first frame */
+            if (ot < 0.999f) ui->nodes[clip].folded = 1 - ot;
             ui->nodes[clip].opacity = CUI_MAX(0.001f, ot);
             cui__open(ui, clip);
             int body = cui__node_new(ui, bid);

@@ -150,7 +150,7 @@ bool cui_inspector_group(cui_ctx *ui, const char *title, bool *open) {
     cui_node *cn = &ui->nodes[clip];
     cn->w = CUI_FILL;
     /* clip only while moving, so focus rings at the edges show when it rests */
-    if (t < 0.999f) { cn->fold_h = 1 - t; cn->flags |= CUI_NF_CLIP; }
+    if (t < 0.999f) { cn->folded = 1 - t; cn->flags |= CUI_NF_CLIP; }
     cn->opacity = 0.25f + 0.75f * t;
     cui__open(ui, clip);
     int content = cui__node_new(ui, cid);

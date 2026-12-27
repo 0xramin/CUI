@@ -319,11 +319,10 @@ typedef struct cui_node {
     float min_w, max_w, min_h, max_h;
     float pad[4];             /* top, right, bottom, left */
     float gap;
-    float folded;             /* 0 to 1: how far a node that opens and closes has folded; a column takes away that share of its gap too */
+    float folded;             /* 0 to 1: the share of its height that is folded away, and of the gap next to it in a column; its children keep the room they have when it is open */
     int columns;
     float col_min;            /* grid: minimum column width, 0 = fixed column count */
     float pref_hint;          /* preferred width of a fit node that may shrink (0 = from content) */
-    float fold_h;             /* 0 to 1: the share of its height that is folded away; its children keep the room they have when it is open */
 
     /* text */
     const char *text;
