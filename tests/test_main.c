@@ -4158,6 +4158,42 @@ static void test_ruler_bound(void) {
     cui_destroy(ui);
 }
 
+static void build_axis_ruler(cui_ctx *ui, void *user) { cui_ruler_slider(ui, "Ruler", user, 0, 100, .width = CUI_PX(300)); }
+
+/** A scroll on a trackpad is never quite straight: only the axis it goes along moves the tape. */
+static void test_ruler_scroll_axis(void) {
+    printf("ruler: the drift of a scroll along the other axis does not count\n");
+    cui_ctx *ui = new_ctx();
+    float value = 50;
+    run(ui, build_axis_ruler, &value, 3);
+    const cui_vec2 p = center(cui_last_rect(ui));
+    cui_input_mouse_move(ui, p.x, p.y);
+    run(ui, build_axis_ruler, &value, 1);
+    static const cui_scroll_phase phases[] = { CUI_SCROLL_WHEEL, CUI_SCROLL_FINGERS };
+    for (int i = 0; i < 2; i++) {
+        cui_input_scroll_phase(ui, phases[i]);
+        for (int drift = -1; drift < 2; drift++) {
+            value = 50;
+            for (int k = 0; k < 4; k++) { cui_input_scroll(ui, -0.3f, 0.03f * (float)drift); run(ui, build_axis_ruler, &value, 1); }
+            CHECK_NEAR(value, 54, 1e-4);
+        }
+        value = 50;
+        for (int k = 0; k < 4; k++) { cui_input_scroll(ui, -0.3f, k & 1 ? 0.03f : -0.03f); run(ui, build_axis_ruler, &value, 1); }
+        CHECK_NEAR(value, 54, 1e-4);
+        /* up at the maximum: it stays there, and does not go back and forth */
+        cui_input_scroll_phase(ui, CUI_SCROLL_WHEEL);
+        cui_input_scroll_phase(ui, phases[i]);
+        value = 100;
+        for (int k = 0; k < 4; k++) {
+            cui_input_scroll(ui, 0.02f, -0.3f);
+            run(ui, build_axis_ruler, &value, 1);
+            CHECK_NEAR(value, 100, 1e-4);
+        }
+        cui_input_scroll_phase(ui, CUI_SCROLL_WHEEL);
+    }
+    cui_destroy(ui);
+}
+
 typedef struct { bool color; cui_date date; cui_color rgb; cui_id id; } picker_focus_case;
 
 /** Build just one picker so the first Tab selects its trigger. */
@@ -17272,6 +17308,7 @@ int main(void) {
 #endif
     test_histogram_slider_bins();
     test_ruler_bound();
+    test_ruler_scroll_axis();
     test_picker_focus_ring();
     test_color_picker_model_update();
     test_picker_focus_keeps_content();

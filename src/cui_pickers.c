@@ -1114,13 +1114,17 @@ bool cui_ruler_slider_ex(cui_ctx *ui, const char *label, float *value, float min
             target = *value;
         }
     }
-    float wheel = r.hovered && !st->dragging ? cui__take_vertical_wheel(ui, rid) : 0;
-    if (r.hovered && (ui->scroll_dx != 0 || wheel != 0) && !st->dragging && !ui->trackpad.owner) {
-        float dv = (wheel != 0 ? -wheel : -ui->scroll_dx) * step;
-        *value = cui__clampf(*value + (dv > 0 ? CUI_MAX(dv, step) : CUI_MIN(dv, -step)), min, max);
-        *value = cui__clampf(roundf((*value - min) / step) * step + min, min, max);
-        target = *value;
-        if (wheel == 0) ui->scroll_dx = 0;
+    if (r.hovered && !st->dragging && !ui->trackpad.owner) {   /* a row keeps its swipe, wherever the pointer goes */
+        /* one axis, where the scroll as a whole goes: the drift along the other must not turn the ruler */
+        bool sideways = fabsf(ui->trackpad.way.x) > fabsf(ui->trackpad.way.y);
+        float wheel = cui__take_vertical_wheel(ui, rid);
+        float dv = -(sideways ? ui->scroll_dx : wheel) * step;
+        if (dv != 0) {
+            *value = cui__clampf(*value + (dv > 0 ? CUI_MAX(dv, step) : CUI_MIN(dv, -step)), min, max);
+            *value = cui__clampf(roundf((*value - min) / step) * step + min, min, max);
+            target = *value;
+        }
+        if (sideways) ui->scroll_dx = 0;
     }
     if (ui->focus == rid) {
         float k = (ui->mods & CUI_MOD_SHIFT) ? major : 1;

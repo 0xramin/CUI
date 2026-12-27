@@ -977,13 +977,16 @@ float cui__take_vertical_wheel(cui_ctx *ui, cui_id id) {
 /** Whether this scroll goes sideways, so a row or a carousel may take it. A wheel tells with each event. Fingers
  * tell once, by the first few points together: they often come down with a point the other way. */
 static bool cui__scroll_swipes(cui_ctx *ui) {
-    if (ui->trackpad.phase == CUI_SCROLL_WHEEL) return fabsf(ui->scroll_dx) > fabsf(ui->scroll_dy);
-    const bool lifted = ui->trackpad.phase == CUI_SCROLL_MOMENTUM;
-    if (ui->trackpad.decided || (lifted && ui->trackpad.lift != ui->frame)) return false;
     cui_vec2 *way = &ui->trackpad.way;
-    if (!lifted) { way->x += ui->scroll_dx; way->y += ui->scroll_dy; }
-    ui->trackpad.decided = fabsf(way->x) + fabsf(way->y) > 0.1f;
-    return ui->trackpad.decided && fabsf(way->x) > fabsf(way->y);
+    if (ui->trackpad.phase == CUI_SCROLL_WHEEL) *way = (cui_vec2){ ui->scroll_dx, ui->scroll_dy };
+    else {
+        bool lifted = ui->trackpad.phase == CUI_SCROLL_MOMENTUM;
+        if (ui->trackpad.decided || (lifted && ui->trackpad.lift != ui->frame)) return false;
+        if (!lifted) { way->x += ui->scroll_dx; way->y += ui->scroll_dy; }
+        ui->trackpad.decided = fabsf(way->x) + fabsf(way->y) > 0.1f;
+        if (!ui->trackpad.decided) return false;
+    }
+    return fabsf(way->x) > fabsf(way->y);
 }
 
 /** Resolve pointer hits against the previous layout, and choose the deepest compatible wheel target
