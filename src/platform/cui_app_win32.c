@@ -848,13 +848,36 @@ static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         break;   /* DefWindowProc runs the command */
     }
     case WM_EXITSIZEMOVE: if (w) w->in_size_move = false; return 0;
+    case WM_SHOWWINDOW:
+        if (wp) {
+            app->force_present = true;
+            cui_request_redraw(ui);
+        }
+        break;
     case WM_PAINT: {
         PAINTSTRUCT ps;
-        BeginPaint(hwnd, &ps);
+        HDC paint_dc = BeginPaint(hwnd, &ps);
+        bool replayed = false;
+        if (paint_dc && w && !app->sw_pixels && app->presented_once && !app->discard_frame &&
+            cui__win32_sw_surface_holds(app, w->width, w->height)) {
+            int x0 = ps.rcPaint.left < 0 ? 0 : ps.rcPaint.left;
+            int y0 = ps.rcPaint.top < 0 ? 0 : ps.rcPaint.top;
+            int x1 = ps.rcPaint.right > w->width ? w->width : ps.rcPaint.right;
+            int y1 = ps.rcPaint.bottom > w->height ? w->height : ps.rcPaint.bottom;
+            if (x1 > x0 && y1 > y0 &&
+                BitBlt(paint_dc, x0, y0, x1 - x0, y1 - y0, w->alpha_dc, x0, y0, SRCCOPY)) {
+                GdiFlush();
+                replayed = true;
+            }
+        }
         EndPaint(hwnd, &ps);
-        if (w && w->composition) app->force_present = true;   /* also after showing an already drawn hidden window */
-        if (!app->in_frame && w && w->in_size_move) cui__app_live_frame(app);
-        cui_request_redraw(ui);
+        if (!replayed) {
+            app->force_present = true;
+            if (!app->in_frame && w && w->in_size_move) cui__app_live_frame(app);
+            cui_request_redraw(ui);
+        } else if (!app->in_frame && w && w->in_size_move) {
+            cui__app_live_frame(app);
+        }
         return 0;
     }
     case WM_ERASEBKGND:
