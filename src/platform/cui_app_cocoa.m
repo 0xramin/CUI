@@ -252,6 +252,12 @@ void cui__plat_wake(cui_app *app) {
     cui__mac_wake();
     return NSTerminateCancel;
 }
+/* The system switched between light and dark, which is no event: end the wait for one, and
+ * cui__plat_wait reads the new setting. */
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    (void)path; (void)object; (void)change; (void)context;
+    if (self.app->desc.follow_system_theme) cui__mac_wake();
+}
 /* AppKit answers YES to isZoomed for every window that is not resizable. */
 - (BOOL)zoomed { return !self.app->desc.fixed_size && self.window.isZoomed; }
 - (void)noteNormal {
@@ -453,6 +459,7 @@ bool cui__plat_init(cui_app *app) {
         pi.set_cursor = cui__mac_set_cursor;
         pi.set_text_input_rect = cui__mac_text_input_rect;
         cui_set_platform(app->ui, &pi);
+        if (@available(macOS 10.14, *)) [NSApp addObserver:p forKeyPath:@"effectiveAppearance" options:0 context:NULL];
     }
     return true;
 }
@@ -477,6 +484,7 @@ void cui__plat_shutdown(cui_app *app) {
     p.window.contentView = nil;
     if (p.view.tracking) [p.view removeTrackingArea:p.view.tracking];
     p.view.tracking = nil;
+    if (@available(macOS 10.14, *)) [NSApp removeObserver:p forKeyPath:@"effectiveAppearance"];
     [p.window close];
     p.window = nil;
     p.view = nil;
