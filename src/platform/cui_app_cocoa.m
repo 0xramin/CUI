@@ -113,7 +113,7 @@ static cui_key cui__mac_key(NSEvent *e) {
 }
 
 @interface CUIView : NSView <NSTextInputClient>
-@property (nonatomic, assign) cui_app *app;
+@property (nonatomic, assign) cui_app *app;   /* NULL once the app is destroyed: AppKit can still send events that were under way */
 @property (nonatomic, strong) NSTrackingArea *tracking;
 @property (nonatomic, assign) NSRect caret;   /* the focused text field's caret in view points, for the input method */
 @property (nonatomic, assign) BOOL captionDown;   /* the second press of a double click on the app's title bar */
@@ -128,7 +128,7 @@ static cui_key cui__mac_key(NSEvent *e) {
 
 /* On the empty part of the app's own title bar, which moves the window. */
 - (BOOL)onCaption:(NSEvent *)e {
-    if (!self.app->title_bar || cui__plat_is_fullscreen(self.app)) return NO;
+    if (!self.app || !self.app->title_bar || cui__plat_is_fullscreen(self.app)) return NO;
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     return cui_title_bar_hit_test(self.app->ui, (float)p.x, (float)p.y) == CUI_TITLE_BAR_CAPTION;
 }
@@ -150,6 +150,7 @@ static cui_key cui__mac_key(NSEvent *e) {
 }
 
 - (void)mouseAt:(NSEvent *)e {
+    if (!self.app) return;
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     cui_input_mouse_move(self.app->ui, (float)p.x, (float)p.y);
 }
@@ -157,13 +158,15 @@ static cui_key cui__mac_key(NSEvent *e) {
 
 /* files dragged from Finder */
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)info {
+    if (!self.app) return NSDragOperationNone;
     NSPoint p = [self convertPoint:[info draggingLocation] fromView:nil];
     cui_input_file_hover(self.app->ui, true, (float)p.x, (float)p.y);
     return NSDragOperationCopy;
 }
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info { return [self draggingUpdated:info]; }
-- (void)draggingExited:(id<NSDraggingInfo>)info { (void)info; cui_input_file_hover(self.app->ui, false, 0, 0); }
+- (void)draggingExited:(id<NSDraggingInfo>)info { (void)info; if (self.app) cui_input_file_hover(self.app->ui, false, 0, 0); }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
+    if (!self.app) return NO;
     NSPoint p = [self convertPoint:[info draggingLocation] fromView:nil];
     NSArray<NSURL *> *urls = [[info draggingPasteboard] readObjectsForClasses:@[ [NSURL class] ]
                                                                       options:@{ NSPasteboardURLReadingFileURLsOnlyKey : @YES }];
@@ -180,7 +183,11 @@ static cui_key cui__mac_key(NSEvent *e) {
 - (void)rightMouseDragged:(NSEvent *)e { [self mouseAt:e]; }
 - (void)otherMouseDragged:(NSEvent *)e { [self mouseAt:e]; }
 - (void)mouseEntered:(NSEvent *)e { [self mouseAt:e]; }
-- (void)mouseExited:(NSEvent *)e { (void)e; if (!cui_mouse_down(self.app->ui, CUI_MOUSE_LEFT)) cui_input_mouse_leave(self.app->ui); }
+- (void)mouseExited:(NSEvent *)e { (void)e; if (self.app && !cui_mouse_down(self.app->ui, CUI_MOUSE_LEFT)) cui_input_mouse_leave(self.app->ui); }
+- (void)button:(cui_mouse_button)b down:(bool)down event:(NSEvent *)e {
+    [self mouseAt:e];
+    if (self.app) cui_input_mouse_button(self.app->ui, b, down);
+}
 - (void)mouseDown:(NSEvent *)e {
     [self mouseAt:e];
     self.captionDown = NO;
@@ -189,20 +196,20 @@ static cui_key cui__mac_key(NSEvent *e) {
         else [self.window performWindowDragWithEvent:e];
         return;
     }
-    cui_input_mouse_button(self.app->ui, CUI_MOUSE_LEFT, true);
+    [self button:CUI_MOUSE_LEFT down:true event:e];
 }
 - (void)mouseUp:(NSEvent *)e {
-    [self mouseAt:e];
-    cui_input_mouse_button(self.app->ui, CUI_MOUSE_LEFT, false);
+    [self button:CUI_MOUSE_LEFT down:false event:e];
     if (self.captionDown && [self onCaption:e]) [self captionDoubleClicked];
     self.captionDown = NO;
 }
-- (void)rightMouseDown:(NSEvent *)e { [self mouseAt:e]; cui_input_mouse_button(self.app->ui, CUI_MOUSE_RIGHT, true); }
-- (void)rightMouseUp:(NSEvent *)e { [self mouseAt:e]; cui_input_mouse_button(self.app->ui, CUI_MOUSE_RIGHT, false); }
-- (void)otherMouseDown:(NSEvent *)e { [self mouseAt:e]; cui_input_mouse_button(self.app->ui, CUI_MOUSE_MIDDLE, true); }
-- (void)otherMouseUp:(NSEvent *)e { [self mouseAt:e]; cui_input_mouse_button(self.app->ui, CUI_MOUSE_MIDDLE, false); }
+- (void)rightMouseDown:(NSEvent *)e { [self button:CUI_MOUSE_RIGHT down:true event:e]; }
+- (void)rightMouseUp:(NSEvent *)e { [self button:CUI_MOUSE_RIGHT down:false event:e]; }
+- (void)otherMouseDown:(NSEvent *)e { [self button:CUI_MOUSE_MIDDLE down:true event:e]; }
+- (void)otherMouseUp:(NSEvent *)e { [self button:CUI_MOUSE_MIDDLE down:false event:e]; }
 
 - (void)scrollWheel:(NSEvent *)e {
+    if (!self.app) return;
     float dx = (float)e.scrollingDeltaX, dy = (float)e.scrollingDeltaY;
     if (e.hasPreciseScrollingDeltas) { dx /= 44.0f; dy /= 44.0f; }
     /* the event of the lift itself still belongs to the fingers */
@@ -214,11 +221,12 @@ static cui_key cui__mac_key(NSEvent *e) {
 }
 
 /* a pinch on the trackpad: the change since the last event, as a part of the size before it */
-- (void)magnifyWithEvent:(NSEvent *)e { cui_input_pinch(self.app->ui, 1 + (float)e.magnification); }
+- (void)magnifyWithEvent:(NSEvent *)e { if (self.app) cui_input_pinch(self.app->ui, 1 + (float)e.magnification); }
 
 - (void)cursorUpdate:(NSEvent *)e { (void)e; }
 
 - (void)keyDown:(NSEvent *)e {
+    if (!self.app) return;
     cui_key k = cui__mac_key(e);
     int mods = cui__mac_mods(e.modifierFlags);
     if (k) cui_input_key(self.app->ui, k, true, mods);
@@ -226,11 +234,11 @@ static cui_key cui__mac_key(NSEvent *e) {
 }
 - (void)keyUp:(NSEvent *)e {
     cui_key k = cui__mac_key(e);
-    if (k) cui_input_key(self.app->ui, k, false, cui__mac_mods(e.modifierFlags));
+    if (k && self.app) cui_input_key(self.app->ui, k, false, cui__mac_mods(e.modifierFlags));
 }
 - (void)flagsChanged:(NSEvent *)e {
     /* modifiers alone: forward state with no key */
-    cui_input_key(self.app->ui, CUI_KEY_NONE, false, cui__mac_mods(e.modifierFlags));
+    if (self.app) cui_input_key(self.app->ui, CUI_KEY_NONE, false, cui__mac_mods(e.modifierFlags));
 }
 - (BOOL)performKeyEquivalent:(NSEvent *)e {
     /* let Cmd shortcuts reach the UI (copy, paste, select all...) except the app menu ones */
@@ -248,7 +256,7 @@ static cui_key cui__mac_key(NSEvent *e) {
     (void)r;
     NSString *s = [string isKindOfClass:[NSAttributedString class]] ? [(NSAttributedString *)string string] : (NSString *)string;
     const char *utf8 = s.UTF8String;
-    if (utf8) cui_input_text(self.app->ui, utf8);
+    if (utf8 && self.app) cui_input_text(self.app->ui, utf8);
 }
 - (void)doCommandBySelector:(SEL)sel { (void)sel; }
 - (void)setMarkedText:(id)s selectedRange:(NSRange)a replacementRange:(NSRange)b { (void)s; (void)a; (void)b; }
@@ -661,6 +669,7 @@ void cui__plat_shutdown(cui_app *app) {
     p.window.contentView = nil;
     if (p.view.tracking) [p.view removeTrackingArea:p.view.tracking];
     p.view.tracking = nil;
+    p.view.app = NULL;
     if (@available(macOS 10.14, *)) [NSApp removeObserver:p forKeyPath:@"effectiveAppearance"];
     [p.window close];
     p.window = nil;

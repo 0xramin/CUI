@@ -94,6 +94,12 @@ if(CUI_WITH_APP)
     endif()
 
     if(CUI_BACKEND STREQUAL "cocoa")
+        add_executable(cui_test_closed_view_cocoa test_closed_view_cocoa.m)
+        set_source_files_properties(test_closed_view_cocoa.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_link_libraries(cui_test_closed_view_cocoa PRIVATE cui::cui)
+        add_test(NAME cui_test_closed_view_cocoa COMMAND cui_test_closed_view_cocoa)
+        set_tests_properties(cui_test_closed_view_cocoa PROPERTIES TIMEOUT 30 ENVIRONMENT "MallocScribble=1")
+
         add_executable(cui_test_system_theme_cocoa test_system_theme_cocoa.m)
         set_source_files_properties(test_system_theme_cocoa.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(cui_test_system_theme_cocoa PRIVATE cui::cui)
