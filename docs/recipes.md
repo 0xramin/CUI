@@ -77,7 +77,7 @@ static repo repos[] = {
 };
 enum { REPOS = sizeof repos / sizeof repos[0] };
 
-static cui_table_sort sort = { 0, false };   /* the table writes the clicked column and direction here */
+static cui_table_sort sort = { .column = 0 };   /* the table writes the clicked column and direction here */
 
 static int compare(const void *a, const void *b) {
     const repo *x = a, *y = b;

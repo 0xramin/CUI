@@ -695,7 +695,7 @@ static const cui_grid_column cols[] = {
     { "Name", 210, CUI_TEXT_LEFT, true }, { "Team", 120, CUI_TEXT_LEFT, true }, { "Commits", 100, CUI_TEXT_RIGHT, true },
 };
 static bool selected[2000];
-static cui_table_sort sort = { 2, true };
+static cui_table_sort sort = { .column = 2, .descending = true };
 int first, last;
 cui_filter_bar(ui, "filters", fields, 2, filter_masks, search, sizeof search);
 if (cui_data_grid_begin(ui, "people", cols, 3, 2000, &first, &last, .height = CUI_PX(420), .selected = selected, .sort = &sort)) {
@@ -727,7 +727,7 @@ static const cui_grid_column cols[] = {
     { "Name", 240, CUI_TEXT_LEFT, true }, { "Size", 96, CUI_TEXT_RIGHT, true, false, 1 },
     { "Modified", 150, CUI_TEXT_LEFT, true, false, 2 }, { "Kind", 110, CUI_TEXT_LEFT, true, false, 3 },
 };
-static cui_table_sort sort = { 0, false };
+static cui_table_sort sort = { .column = 0 };
 static int cursor = -1;
 
 cui_path_bar_result path = cui_path_bar(ui, "path", segments, depth, .icon = CUI_ICON_FOLDER, .menus = true);
