@@ -299,7 +299,6 @@ bool cui_image_compare_ex(cui_ctx *ui, const char *id_str, cui_texture before, c
 typedef struct {
     cui_spring x, y, promote;
     bool dragging, flying, gone;
-    bool away;   /* the pointer is out of sight during the drag */
     int fly_dir;
     float from;   /* how far out a throw began, in its direction */
     float press_x, press_y, vel, last_x;
@@ -350,13 +349,12 @@ void cui_card_stack_begin(cui_ctx *ui, const char *id_str, int count, const cui_
     b->w = tr.w > 0 ? tr.w : 300;
     cui_interact r = cui__interact(ui, top_id, CUI_IF_DRAG | CUI_IF_FOCUSABLE);
     if (!st->flying && r.hovered && ui->mpressed[0] && count > 0) {
-        st->dragging = true; st->away = false; st->vel = 0; st->last_x = ui->mx; st->last_t = ui->time;
+        st->dragging = true; st->vel = 0; st->last_x = ui->mx; st->last_t = ui->time;
         st->press_x = ui->mx - st->x.x; st->press_y = ui->my - st->y.x / 0.3f;   /* it may still be on its way back */
     }
     int throw_dir = 0;
     if (st->dragging) {
         if (ui->mdown[0]) {
-            st->away = !ui->mouse_inside;
             float mx = st->last_x;   /* a pointer that left the window is far off: the card waits where it last had it */
             if (ui->mouse_inside) { mx = ui->mx; st->y.x = (ui->my - st->press_y) * 0.3f; }
             st->x.x = mx - st->press_x;
@@ -368,9 +366,8 @@ void cui_card_stack_begin(cui_ctx *ui, const char *id_str, int count, const cui_
             ui->animating = true;
         } else {
             st->dragging = false;
-            /* let go out of sight, it goes back: nobody aimed that. The position may still be the last one seen */
-            bool away = (st->away && !ui->mouse_inside) || ui->release_x < -1e5f;
-            if (!away && (fabsf(st->x.x) > b->w * 0.35f || fabsf(st->vel) > 900)) throw_dir = (st->x.x + st->vel * 0.1f) > 0 ? 1 : -1;
+            /* let go out of sight, it goes back: nobody aimed that */
+            if (!ui->release_away && (fabsf(st->x.x) > b->w * 0.35f || fabsf(st->vel) > 900)) throw_dir = (st->x.x + st->vel * 0.1f) > 0 ? 1 : -1;
         }
     }
     if (ui->focus == top_id && !st->flying && !st->dragging) {
