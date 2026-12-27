@@ -660,8 +660,9 @@ struct cui_ctx {
     bool kdown[CUI_KEY_COUNT];
     uint8_t kpressed[CUI_KEY_COUNT];
     int mods;
-    bool mods_held;                 /* a press this frame keeps `mods`; `mods_next` replaces it after the frame */
-    int mods_next;
+    uint8_t kmods[CUI_KEY_COUNT];   /* the modifiers each key in kpressed came with, for cui_shortcut */
+    bool mods_held;                 /* a press or the wheel keeps `mods` until a frame has seen it, */
+    int mods_next;                  /* and this is what the keyboard has by now: the same as `mods` otherwise */
     char text_in[256]; int text_in_len;
     bool window_focused;
     bool input_this_frame;

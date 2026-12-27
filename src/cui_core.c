@@ -672,19 +672,12 @@ static void cui__pointer_due(cui_ctx *ui) {
     cui__pointer_away(ui);
 }
 
-/* A press keeps the modifiers it came with for its whole frame. One that changes later in the
- * frame counts from the next, or a quick Ctrl+C whose Ctrl is up by the frame reads as a C. */
-static void cui__hold_mods(cui_ctx *ui) {
-    if (!ui->mods_held) ui->mods_next = ui->mods;
-    ui->mods_held = true;
-}
-
 void cui_input_mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
     if ((int)b < 0 || (int)b > 2) return;
     const cui_input_event event = { .kind = CUI_INPUT_MOUSE_BUTTON, .button = b, .down = down };
     if (cui__input_handled(ui, &event)) return;
     cui__poke(ui);
-    cui__hold_mods(ui);
+    ui->mods_held = true;
     /* a press before any frame saw the release of the last one waits: what that one held must see it end first */
     if (ui->mlater_n[b] || ui->mouse_next.waits || (down && ui->mreleased[b] && !ui->mpressed[b])) cui__button_later(ui, b, down);
     else cui__mouse_button(ui, b, down);
@@ -693,6 +686,7 @@ void cui_input_mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
 void cui_input_scroll(cui_ctx *ui, float dx, float dy) {
     const cui_input_event event = { .kind = CUI_INPUT_SCROLL, .delta = {dx, dy} };
     if (cui__input_handled(ui, &event)) return;
+    ui->mods_held = true;
     ui->scroll_dx += dx;
     ui->scroll_dy += dy;
     cui__poke(ui);
@@ -767,7 +761,7 @@ cui_vec2 cui_touch_pos(cui_ctx *ui, int finger) {
 static bool cui__key_state(cui_ctx *ui, const cui_input_event *event) {
     bool valid = event->key > 0 && event->key < CUI_KEY_COUNT;
     bool repeat = valid && event->down && ui->kdown[event->key];
-    ui->mods = event->mods;
+    ui->mods = ui->mods_next = event->mods;
     if (valid) {
         ui->kdown[event->key] = event->down;
         if (!event->down) ui->component_input.blocked_keys[event->key] = false;
@@ -776,18 +770,21 @@ static bool cui__key_state(cui_ctx *ui, const cui_input_event *event) {
     return repeat;
 }
 static void cui__key_action(cui_ctx *ui, const cui_input_event *event) {
-    if (event->key > 0 && event->key < CUI_KEY_COUNT && event->down && ui->kpressed[event->key] < 255)
+    if (event->key > 0 && event->key < CUI_KEY_COUNT && event->down && ui->kpressed[event->key] < 255) {
         ui->kpressed[event->key]++;
+        ui->kmods[event->key] = (uint8_t)event->mods;
+    }
 }
 void cui_input_key(cui_ctx *ui, cui_key key, bool down, int mods) {
     const cui_input_event event = { .kind = CUI_INPUT_KEY, .key = key, .down = down, .mods = mods };
     if (cui__input_handled(ui, &event)) return;
-    /* Keep legacy modifier sampling unchanged outside opt-in dispatch. */
-    int previous_mods = ui->mods;
+    /* Outside opt-in dispatch a release does not sample the modifiers, and a press keeps those it came
+     * with until a frame has seen it, or a quick Ctrl+C whose Ctrl is up by then reads as a C. */
+    const int previous_mods = ui->mods, next_mods = ui->mods_next;
     cui__key_state(ui, &event);
-    if (!down && key != CUI_KEY_NONE) ui->mods = previous_mods;
-    if (key == CUI_KEY_NONE && ui->mods_held) { ui->mods = previous_mods; ui->mods_next = mods; }
-    if (down && key != CUI_KEY_NONE) { ui->mods_held = true; ui->mods_next = mods; }
+    if (key == CUI_KEY_NONE) { if (ui->mods_held) ui->mods = previous_mods; }
+    else if (down) ui->mods_held = true;
+    else { ui->mods = previous_mods; ui->mods_next = next_mods; }
     cui__key_action(ui, &event);
 }
 
@@ -863,7 +860,7 @@ void cui_input_focus(cui_ctx *ui, bool focused) {
         if (ui->mdown[CUI_MOUSE_LEFT]) { ui->release_x = ui->mx; ui->release_y = ui->my; }
         for (int i = 0; i < 3; i++) { if (ui->mdown[i]) ui->mreleased[i] = true; ui->mdown[i] = false; }
         ui->mods_held = false;
-        ui->mods = 0;
+        ui->mods = ui->mods_next = 0;
         memset(ui->mlater_n, 0, sizeof ui->mlater_n);
     }
     cui__poke(ui);
@@ -874,7 +871,7 @@ bool cui_key_down(cui_ctx *ui, cui_key k) { return k > 0 && k < CUI_KEY_COUNT &&
 int cui_key_mods(cui_ctx *ui) { return ui->mods; }
 bool cui_shortcut(cui_ctx *ui, int mods, cui_key key) {
     int relevant = CUI_MOD_SHIFT | CUI_MOD_CTRL | CUI_MOD_ALT | CUI_MOD_SUPER;
-    return cui_key_pressed(ui, key) && (ui->mods & relevant) == mods;
+    return cui_key_pressed(ui, key) && (ui->kmods[key] & relevant) == mods;
 }
 cui_vec2 cui_mouse_pos(cui_ctx *ui) {
     if (!ui->in_frame && ui->mouse_next.waits) return ui->mouse_next.inside ? (cui_vec2){ ui->mouse_next.x, ui->mouse_next.y } : (cui_vec2){ -1e6f, -1e6f };
@@ -1315,7 +1312,9 @@ void cui_end_frame(cui_ctx *ui) {
     while (ui->parent_depth > 0) cui__close(ui);
 
     cui__layout(ui);
-    if (ui->mods_held) { ui->mods = ui->mods_next; ui->mods_held = false; }
+    if (ui->mods != ui->mods_next) cui__poke(ui);   /* what shows the modifiers has not seen this yet */
+    ui->mods = ui->mods_next;
+    ui->mods_held = false;
     cui__paint(ui);
 
     ui->edit_prev = ui->edit != NULL;

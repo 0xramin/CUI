@@ -920,6 +920,69 @@ static void test_move_after_release(void) {
     }
 }
 
+typedef struct { bool ctrl_c, c, enter; int mods; } mods_ctx;
+
+static void build_mods(cui_ctx *ui, void *user) {
+    mods_ctx *m = user;
+    m->ctrl_c |= cui_shortcut(ui, CUI_MOD_CTRL, CUI_KEY_C);
+    m->c |= cui_shortcut(ui, 0, CUI_KEY_C);
+    m->enter |= cui_shortcut(ui, 0, CUI_KEY_ENTER);
+    m->mods = cui_key_mods(ui);
+}
+
+static bool route_none(cui_ctx *ui, void *user, const cui_input_event *event) { (void)ui; (void)user; (void)event; return false; }
+
+/** A modifier that goes up or down before the frame does not change what was pressed before it. */
+static void test_mods_of_press(void) {
+    printf("input: a shortcut keeps its modifiers when they are let go before the frame\n");
+    cui_ctx *ui = new_ctx();
+    mods_ctx m = { 0 };
+    run(ui, build_mods, &m, 1);
+    cui_input_key(ui, CUI_KEY_NONE, true, CUI_MOD_CTRL);
+    cui_input_key(ui, CUI_KEY_C, true, CUI_MOD_CTRL);
+    cui_input_key(ui, CUI_KEY_NONE, false, 0);
+    cui_input_key(ui, CUI_KEY_C, false, 0);
+    run(ui, build_mods, &m, 1);
+    CHECK(m.ctrl_c && !m.c && m.mods == CUI_MOD_CTRL);
+    CHECK(cui_needs_redraw(ui));   /* the modifier is up, which no frame has shown */
+    run(ui, build_mods, &m, 1);
+    CHECK(m.mods == 0);
+    /* two presses in one frame each have their own */
+    m = (mods_ctx){ 0 };
+    cui_input_key(ui, CUI_KEY_C, true, CUI_MOD_CTRL);
+    cui_input_key(ui, CUI_KEY_C, false, CUI_MOD_CTRL);
+    cui_input_key(ui, CUI_KEY_NONE, false, 0);
+    cui_input_key(ui, CUI_KEY_ENTER, true, 0);
+    run(ui, build_mods, &m, 1);
+    CHECK(m.ctrl_c && !m.c && m.enter);
+    /* Ctrl that comes after a plain C is not for it; it holds from the next frame on */
+    m = (mods_ctx){ 0 };
+    cui_input_key(ui, CUI_KEY_C, true, 0);
+    cui_input_key(ui, CUI_KEY_NONE, true, CUI_MOD_CTRL);
+    run(ui, build_mods, &m, 1);
+    CHECK(m.c && !m.ctrl_c && m.mods == 0);
+    run(ui, build_mods, &m, 1);
+    CHECK(m.mods == CUI_MOD_CTRL);
+    /* a click and the wheel keep theirs too */
+    for (int wheel = 0; wheel < 2; wheel++) {
+        cui_input_key(ui, CUI_KEY_NONE, true, CUI_MOD_CTRL); run(ui, build_mods, &m, 1);
+        if (wheel) cui_input_scroll(ui, 0, 1); else cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+        cui_input_key(ui, CUI_KEY_NONE, false, 0);
+        run(ui, build_mods, &m, 1);
+        CHECK(m.mods == CUI_MOD_CTRL);
+        run(ui, build_mods, &m, 1);
+        CHECK(m.mods == 0);
+    }
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+    run(ui, build_mods, &m, 2);
+    /* a modifier that arrives through cui_dispatch_input after a click stays */
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+    cui_dispatch_input(ui, &(cui_input_event){ .kind = CUI_INPUT_KEY, .mods = CUI_MOD_CTRL, .down = true }, route_none, NULL);
+    run(ui, build_mods, &m, 2);
+    CHECK(m.mods == CUI_MOD_CTRL);
+    cui_destroy(ui);
+}
+
 typedef struct { cui_date month, day; int slide, clicks; float level; cui_rect calendar, slides, button, slider; } tap_owner_ctx;
 
 static void build_tap_owners(cui_ctx *ui, void *user) {
@@ -16215,6 +16278,7 @@ int main(void) {
     test_tap_between_frames();
     test_tap_then_press();
     test_move_after_release();
+    test_mods_of_press();
     test_press_waits_for_release();
     test_keyboard_nav();
     test_copy_button_focus();
