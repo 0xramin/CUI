@@ -5152,6 +5152,35 @@ static void test_baseline_boxes(void) {
     cui_destroy(ui);
 }
 
+/* What fills the height of the row, such as a line between two values, does not move the text. */
+static void build_baseline_fill(cui_ctx *ui, void *arg) {
+    bool fill = *(bool *)arg;
+    cui_column(ui, .align = CUI_ALIGN_START) {
+        cui_row(ui, .id = "row", .align = CUI_ALIGN_BASELINE) {
+            cui_box(ui, .id = "a") cui_text(ui, "H", .size = 32);
+            if (fill) cui_box(ui, .id = "b", .width = CUI_PX(1), .height = CUI_FILL) {}
+            cui_box(ui, .width = CUI_PX(20), .height = fill ? CUI_PCT(100) : CUI_FIT) cui_text(ui, "H", .size = 12);
+        }
+        g_bl_row = cui_make_id(ui, "row"); g_bl_a = cui_make_id(ui, "a"); g_bl_b = cui_make_id(ui, "b");
+    }
+}
+static void test_baseline_fill(void) {
+    printf("layout: a child as tall as a row aligned to a baseline\n");
+    cui_rect row[2], a[2], line = { 0 };
+    for (int k = 0; k < 2; k++) {
+        cui_ctx *ui = new_ctx();
+        bool fill = k;
+        run(ui, build_baseline_fill, &fill, 2);
+        row[k] = rect_of(ui, g_bl_row); a[k] = rect_of(ui, g_bl_a);
+        if (fill) line = rect_of(ui, g_bl_b);
+        cui_destroy(ui);
+    }
+    CHECK_NEAR(row[1].h, row[0].h, 0.01);
+    CHECK_NEAR(a[1].y, a[0].y, 0.01);
+    CHECK_NEAR(line.y, row[1].y, 0.01);
+    CHECK_NEAR(line.h, row[1].h, 0.01);
+}
+
 /* A baseline that a spacer moves counts in the height of the row, also in a wrapped line and
  * in rows within rows, each of which is asked for its baseline once. */
 static cui_id g_bl_after;
@@ -19932,6 +19961,7 @@ int main(void) {
     test_folding();
     test_baseline();
     test_baseline_boxes();
+    test_baseline_fill();
     test_baseline_spacer();
     test_expandable_focus();
     test_palette_close();

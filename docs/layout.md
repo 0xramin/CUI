@@ -179,6 +179,7 @@ cui_row(ui, .gap = 8, .align = CUI_ALIGN_BASELINE) {
 
 - A box, button or field takes part with its first text: in a column the first line, in a wrapping row or a grid something from the first line. A field with a `label` takes part with the label. A [readout](components-more.md#readout) takes part with its value.
 - What has no text, such as an icon or an image, stands on the line with its bottom edge.
+- What fills the height of the row, with `CUI_FILL` or a percentage, does so from the top and leaves the line where it is.
 - The row is as tall as what is above and below the line together. In a wrapping row each line has a baseline of its own.
 - In columns, grids and stacks it is the same as `CUI_ALIGN_START`.
 
