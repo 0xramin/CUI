@@ -73,6 +73,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - A background inside a box with `radius` and `clip` no longer shows outside the box's rounded corners. The headers of the stack trace, API explorer, feature flags, file browser, coverage, diff view, Gantt chart and waterfall did, and so did parts of the code editor and docking ([#294](https://github.com/yappologistic/CUI/pull/294), [#293](https://github.com/yappologistic/CUI/issues/293)).
 - The divider of an image comparison no longer sticks out of the rounded corners of the picture when it is near the left or right edge ([#347](https://github.com/yappologistic/CUI/pull/347), [#346](https://github.com/yappologistic/CUI/issues/346)).
 - Readout: the unit stands on the baseline of the value. It used to hang below it. In a row aligned to a baseline, readouts of different sizes line up by their values and their details: the space between the two no longer grows with the size, so a large readout is slightly shorter and a small one slightly taller ([#301](https://github.com/yappologistic/CUI/pull/301), [#300](https://github.com/yappologistic/CUI/issues/300)).
+- The image viewer disables its zoom buttons at the smallest and the largest zoom, and keeps the keyboard focus when the one that had it turns off. See [Image viewer and cropper](docs/components-more.md#image-viewer-and-cropper) ([#338](https://github.com/yappologistic/CUI/pull/338), [#333](https://github.com/yappologistic/CUI/issues/333)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 

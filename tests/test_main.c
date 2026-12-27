@@ -18209,6 +18209,48 @@ static void test_photo(void) {
     cui_destroy(ui);
 }
 
+/** The darkest pixel of the minus (0) or the plus (1) in the viewer's corner: a disabled button is paler. */
+static int photo_button_shade(cui_ctx *ui, const photo_ctx *p, int plus) {
+    enum { width = 800, height = 600, stride = width * 4 };
+    unsigned char *px = malloc(height * stride);
+    cui_sw_render(g_sw, cui_get_draw_data(ui), px, width, height, stride, CUI_SW_RGBA);
+    const int cx = (int)(p->vr.x + p->vr.w) - (plus ? 60 : 164), cy = (int)(p->vr.y + p->vr.h) - 26;
+    int darkest = 255;
+    for (int y = cy - 3; y <= cy + 3; y++)
+        for (int x = cx - 4; x <= cx + 4; x++) if (px[y * stride + x * 4] < darkest) darkest = px[y * stride + x * 4];
+    free(px);
+    return darkest;
+}
+static void test_photo_limits(void) {
+    printf("image viewer: a zoom button is disabled at its limit, and the keys stay with the viewer\n");
+    cui_ctx *ui = new_ctx();
+    static unsigned char px[16 * 16 * 4];
+    memset(px, 255, sizeof px);
+    photo_ctx p = { 0 };
+    p.tex = cui_image_create(ui, 16, 16, px);
+    static const float zooms[] = { 0, 1, 16 };   /* fitted, between, the default maximum */
+    int shade[3][2];
+    for (int i = 0; i < 3; i++) {
+        p.view.zoom = zooms[i];
+        run(ui, build_photo, &p, 30);
+        for (int plus = 0; plus < 2; plus++) shade[i][plus] = photo_button_shade(ui, &p, plus);
+    }
+    CHECK(shade[1][0] < 130 && shade[1][1] < 130);
+    CHECK(shade[0][0] > shade[1][0] + 40 && shade[0][1] == shade[1][1]);
+    CHECK(shade[2][0] == shade[1][0] && shade[2][1] > shade[1][1] + 40);
+    /* the button that reaches the limit turns off under the keyboard */
+    p.view.zoom = 15;
+    run(ui, build_photo, &p, 1);
+    for (int i = 0; i < 3; i++) key(ui, build_photo, &p, CUI_KEY_TAB, 0);   /* the viewer, "Zoom out", "Zoom in" */
+    key(ui, build_photo, &p, CUI_KEY_ENTER, 0);
+    CHECK_NEAR(p.view.zoom, 16, 0.001);
+    run(ui, build_photo, &p, 2);
+    key(ui, build_photo, &p, CUI_KEY_MINUS, 0);
+    CHECK(p.view.zoom < 16);
+    cui_image_destroy(ui, p.tex);
+    cui_destroy(ui);
+}
+
 /* ---- controls on the slides of a carousel ---- */
 /* Every slide holds the same controls at the same place, so the same pointer script must do the same on
  * each: what reads the pointer against a control's rectangle, or is placed by one, follows the slide. */
@@ -20028,6 +20070,7 @@ int main(void) {
     test_tour();
     test_tour_scrim();
     test_photo();
+    test_photo_limits();
     test_carousel_controls();
     test_carousel_scroll();
     test_carousel_arrows();
