@@ -427,6 +427,7 @@ cui_month_result cui_month_calendar_ex(cui_ctx *ui, const char *id_str, cui_date
         ui->nodes[t].line_height = 1.6f;
     }
     cui__close(ui);
+    cui__keep_ltr(ui, wh);   /* the days are painted left to right under it */
     /* the weeks in view */
     int first = cui_date_to_days((cui_date){ mon->year, mon->month, 1 });
     int lead = (cui__mc_weekday(first) - fwd + 7) % 7;

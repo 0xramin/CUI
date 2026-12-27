@@ -352,6 +352,22 @@ static void keep_ltr(cui_sw_renderer *sw) {
     CHECK(left < 40, "Markdown paragraph is not at the left");
     free(px);
     cui_destroy(ui);
+    /* the month calendar paints its days left to right: the names above them keep that order */
+    ui = context(sw, CUI_DIRECTION_RTL, NULL);
+    cui_date month = { 2026, 11, 1 };
+    for (int f = 0; f < 2; f++) {
+        cui_begin_frame(ui, 1.0f/60);
+        cui_month_calendar(ui, "month", &month, NULL, 0);
+        cui_end_frame(ui);
+    }
+    float mon = -1, sun = -1;
+    for (int i = 0; i < ui->node_count; i++) {
+        const char *s = ui->nodes[i].text;
+        if (s && !strcmp(s, "M")) mon = ui->nodes[i].rect.x;
+        if (s && !strcmp(s, "S")) sun = ui->nodes[i].rect.x;
+    }
+    CHECK(mon >= 0 && sun > mon, "month calendar: the names are over the wrong days");
+    cui_destroy(ui);
     printf("LTR kept: keycaps, counter, code input, code block; Markdown paragraph at x=%d\n", left);
 }
 /* Sliders and radio cards read and answer the pointer and arrow keys the way they are drawn. */
