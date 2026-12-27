@@ -9,7 +9,7 @@
 
 typedef struct {
     cui_spring pos;
-    bool dragging, init;
+    bool dragging, pointed, init;
     float press_x, start, vel, last_x;
     double last_t, last_change, last_scroll;
     float hover;
@@ -27,6 +27,17 @@ struct cui_carousel_build {
 };
 
 static struct cui_carousel_build *cui__car_top(cui_ctx *ui) { return (struct cui_carousel_build *)ui->building.carousel; }
+
+/** Whether the pointer is over the slides, also on an arrow or on something in a slide, which hover
+ * instead of the carousel. A drag from elsewhere does not count. */
+static bool cui__car_pointed(cui_ctx *ui, cui_id vid, bool before) {
+    if (cui_is_disabled(ui) || !ui->mouse_inside || ui->hot_layer != ui->current_layer || (ui->active != 0 && !before)) return false;
+    for (int i = ui->prev_hit_count - 1; i >= 0; i--) {
+        const cui_hit *h = &ui->prev_hits[i];
+        if (h->id == vid) return cui__rect_contains(h->rect, ui->mx, ui->my);
+    }
+    return false;
+}
 
 bool cui_carousel_begin(cui_ctx *ui, const char *id_str, int count, int *index, const cui_carousel_opts *o) {
     cui_carousel_opts d;
@@ -52,7 +63,8 @@ bool cui_carousel_begin(cui_ctx *ui, const char *id_str, int count, int *index, 
     b->slide_w = sw;
     float stride = sw + gap;
     cui_interact r = cui__interact(ui, b->vid, CUI_IF_FOCUSABLE | CUI_IF_DRAG);
-    cui__tween(ui, &st->hover, r.hovered ? 1.0f : 0.0f, CUI__T_HOVER);
+    st->pointed = cui__car_pointed(ui, b->vid, st->pointed);
+    cui__tween(ui, &st->hover, st->pointed ? 1.0f : 0.0f, CUI__T_HOVER);
     int target = *index;
     if (r.hovered && ui->mpressed[0]) { st->dragging = true; st->press_x = ui->mx; st->start = st->pos.x; st->vel = 0; st->last_x = ui->mx; st->last_t = ui->time; }
     if (st->dragging) {
@@ -84,7 +96,7 @@ bool cui_carousel_begin(cui_ctx *ui, const char *id_str, int count, int *index, 
         if (cui_key_pressed(ui, CUI_KEY_RIGHT)) target++;
         if (cui_key_pressed(ui, CUI_KEY_LEFT)) target--;
     }
-    if (o->auto_advance > 0 && !r.hovered && !st->dragging && b->count > 1) {
+    if (o->auto_advance > 0 && !st->pointed && !st->dragging && b->count > 1) {
         double since = ui->time - st->last_change;
         if (since >= o->auto_advance) target = *index + 1 >= b->count ? 0 : *index + 1;
         else cui__wakeup_after(ui, (float)(o->auto_advance - since) + 0.01f);

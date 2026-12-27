@@ -2183,7 +2183,7 @@ CUI_API void cui_presence(cui_ctx *ui, const char *id, const cui_presence_user *
 typedef struct cui_carousel_opts {
     int _;
     float height;
-    float auto_advance;        /* seconds on a slide before it moves to the next, paused while hovered; 0 turns it off */
+    float auto_advance;        /* seconds on a slide before it moves to the next, paused while the pointer is over the slides; 0 turns it off */
     float gap;
     bool no_arrows;            /* hides the previous and next arrows that show on hover */
     bool no_dots;              /* hides the row of page dots under the slides */
