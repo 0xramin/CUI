@@ -920,6 +920,47 @@ static void test_move_after_release(void) {
     }
 }
 
+static int g_state_freed;
+static void count_state_freed(cui_ctx *ui, void *data) { (void)ui; g_state_freed += *(int *)data; }
+
+typedef struct { cui_node_view view; int first, second; } same_id_ctx;   /* 0 nothing, 1 menu bar, 2 node editor, 3 state of the app */
+
+static void build_same_id(cui_ctx *ui, void *user) {
+    same_id_ctx *s = user;
+    const int kinds[] = { s->first, s->second };
+    for (int i = 0; i < 2; i++) {
+        if (kinds[i] == 1) { cui_menu_bar_begin(ui, "x", NULL); cui_menu_bar_end(ui); }
+        else if (kinds[i] == 2 && cui_node_editor_begin(ui, "x", &s->view)) cui_node_editor_end(ui);
+        else if (kinds[i] == 3) {
+            int *mine = cui_state(ui, cui_make_id(ui, "x"), sizeof *mine);
+            cui_state_on_free(ui, cui_make_id(ui, "x"), count_state_freed);
+            *mine = 1;
+            /* another component takes the id while this one still holds its state */
+            char *other = cui_state(ui, cui_make_id(ui, "x"), 5000);
+            for (int k = 0; k < 5000; k++) if (other[k]) { CHECK(!"zeroed"); break; }
+            memset(other, 0x5a, 5000);
+            CHECK(*mine == 1);
+            *mine = 1;
+        }
+    }
+}
+
+/** Another kind of component under an id that was used starts from zero, and what the first one owned is freed. */
+static void test_state_reused_id(void) {
+    printf("state: another component that uses the id of an earlier one starts from zero\n");
+    for (int from = 1; from <= 3; from++) for (int to = 1; to <= 3; to++) for (int together = 0; together < 2; together++) {
+        cui_ctx *ui = new_ctx();
+        g_state_freed = 0;
+        run(ui, build_same_id, &(same_id_ctx){ .view = { 0, 0, 1 }, .first = from, .second = together ? to : 0 }, 3);
+        run(ui, build_same_id, &(same_id_ctx){ .view = { 0, 0, 1 }, .first = to }, 3);
+        const int made = (from == 3 ? 3 : 0) + (to == 3 ? (together ? 6 : 3) : 0);
+        run(ui, build_same_id, &(same_id_ctx){ .first = 0 }, 361);
+        CHECK(g_state_freed == made);   /* in time, not only at the end */
+        cui_destroy(ui);
+        CHECK(g_state_freed == made);
+    }
+}
+
 typedef struct { bool ctrl_c, c, enter; int mods; } mods_ctx;
 
 static void build_mods(cui_ctx *ui, void *user) {
@@ -17808,6 +17849,7 @@ int main(void) {
     test_tap_then_press();
     test_move_after_release();
     test_mods_of_press();
+    test_state_reused_id();
     test_press_waits_for_release();
     test_keyboard_nav();
     test_copy_button_focus();

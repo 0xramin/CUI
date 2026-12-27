@@ -359,16 +359,6 @@ static cui_state_entry *cui__state_find(cui_ctx *ui, cui_id id) {
     return NULL;
 }
 
-/* Free what an entry's data owns and the data itself. */
-static void cui__state_drop_data(cui_ctx *ui, cui_state_entry *e) {
-    if (e->dtor && e->data) e->dtor(ui, e->data);
-    if (ui->edit && (void *)ui->edit == e->data) ui->edit = NULL;
-    cui__free(ui, e->data);
-    e->data = NULL;
-    e->size = 0;
-    e->dtor = NULL;
-}
-
 cui_state_entry *cui__state_entry(cui_ctx *ui, cui_id id) {
     cui_state_entry *e = cui__state_find(ui, id);
     if (e) { e->last_frame = ui->frame; return e; }
@@ -421,11 +411,25 @@ void *cui__state_buf(cui_ctx *ui, cui_id id, size_t size) {
     return e->data;
 }
 
+/** Give an entry's data, with its destructor, to an entry that nothing asks for, and answer the emptied one.
+ * It is freed at the next collection, so a component that still holds it in this frame can go on. */
+static cui_state_entry *cui__state_retire(cui_ctx *ui, cui_id id) {
+    const cui_state_entry old = *cui__state_find(ui, id);
+    cui_id spare = cui__hash(&old.data, sizeof old.data, id);
+    while (!spare || cui__state_find(ui, spare)) spare++;
+    cui_state_entry *e = cui__state_entry(ui, spare);
+    e->data = old.data; e->size = old.size; e->dtor = old.dtor;
+    e->last_frame = 0;
+    e = cui__state_find(ui, id);   /* the new entry may have moved it */
+    e->data = NULL; e->size = 0; e->dtor = NULL;
+    return e;
+}
+
 /* A request at another size comes from another component that reuses the id:
  * reading the old bytes as its struct corrupts memory, so it starts from zero. */
 void *cui_state(cui_ctx *ui, cui_id id, size_t size) {
     cui_state_entry *e = cui__state_entry(ui, id);
-    if (e->data && e->size != size) cui__state_drop_data(ui, e);
+    if (e->data && e->size != size) e = cui__state_retire(ui, id);
     if (e->size < size) {
         e->data = cui__realloc(ui, e->data, size);
         memset((char *)e->data + e->size, 0, size - e->size);
@@ -471,7 +475,8 @@ static void cui__state_gc(cui_ctx *ui) {
         int *link = &ui->state_buckets[b];
         while (*link >= 0 && *link != i) link = &ui->states[*link].next;
         if (*link == i) *link = e->next;
-        cui__state_drop_data(ui, e);
+        if (e->dtor && e->data) e->dtor(ui, e->data);
+        cui__free(ui, e->data);
         memset(e, 0, sizeof *e);
         e->next = ui->state_free;
         ui->state_free = i;
