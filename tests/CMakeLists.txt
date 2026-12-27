@@ -99,6 +99,12 @@ if(CUI_WITH_APP)
         target_link_libraries(cui_test_system_theme_cocoa PRIVATE cui::cui)
         add_test(NAME cui_test_system_theme_cocoa COMMAND cui_test_system_theme_cocoa)
         set_tests_properties(cui_test_system_theme_cocoa PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+
+        add_executable(cui_test_window_theme_cocoa test_window_theme_cocoa.m)
+        set_source_files_properties(test_window_theme_cocoa.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_link_libraries(cui_test_window_theme_cocoa PRIVATE cui::cui)
+        add_test(NAME cui_test_window_theme_cocoa COMMAND cui_test_window_theme_cocoa)
+        set_tests_properties(cui_test_window_theme_cocoa PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
     endif()
 
     if(CUI_BACKEND STREQUAL "win32")

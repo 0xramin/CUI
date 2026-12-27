@@ -23,6 +23,8 @@
 @property (nonatomic, assign) NSRect normal;      /* content rectangle, screen coordinates */
 @property (nonatomic, assign) BOOL holdNormal;    /* zooming: the frames on the way are not normal */
 @property (nonatomic, assign) BOOL wasZoomed;     /* the state before a miniaturize or a fullscreen */
+@property (nonatomic, assign) cui_theme_mode theme;     /* what the window last got of the app's theme */
+@property (nonatomic, assign) cui_color background;
 /* AppKit animates into and out of fullscreen and ignores requests meanwhile */
 @property (nonatomic, assign) BOOL animating;
 @property (nonatomic, assign) BOOL wantsFull;     /* where the animation goes, or where to go after it */
@@ -415,6 +417,8 @@ bool cui__plat_init(cui_app *app) {
         CUIPlat *p = [[CUIPlat alloc] init];
         p.app = app;
         p.cursor = CUI_CURSOR_ARROW;
+        p.theme = cui_get_theme_mode(app->ui);
+        p.background = app->ui->theme.colors[CUI_TOKEN_BACKGROUND];
         NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
         if (!app->desc.fixed_size) style |= NSWindowStyleMaskResizable;
         NSRect frame = NSMakeRect(0, 0, app->desc.width, app->desc.height);
@@ -566,8 +570,27 @@ void cui__plat_set_size(cui_app *app, int w, int h) {
 void *cui__plat_native(cui_app *app) { return (__bridge void *)cui__p(app).window; }
 void *cui__plat_native_display(cui_app *app) { (void)app; return NULL; }
 
+/* The title bar, and what shows behind the picture while the window is resized, follow the app's theme:
+ * also when the app switches it with cui_set_theme, which is no event, so the loop checks before each
+ * wait. The background fades over a few frames. */
+static void cui__mac_sync_window_theme(cui_app *app) {
+    CUIPlat *p = cui__p(app);
+    cui_theme_mode mode = cui_get_theme_mode(app->ui);
+    if (mode != p.theme) {
+        p.theme = mode;
+        if (@available(macOS 10.14, *))
+            p.window.appearance = [NSAppearance appearanceNamed:mode == CUI_THEME_DARK ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    }
+    cui_color bg = app->ui->theme.colors[CUI_TOKEN_BACKGROUND], old = p.background;
+    if (memcmp(&bg, &old, sizeof bg) != 0) {
+        p.background = bg;
+        if (p.window.opaque) p.window.backgroundColor = [NSColor colorWithSRGBRed:bg.r / 255.0 green:bg.g / 255.0 blue:bg.b / 255.0 alpha:1];
+    }
+}
+
 void cui__plat_wait(cui_app *app, double timeout) {
     @autoreleasepool {
+        cui__mac_sync_window_theme(app);
         NSDate *until = timeout < 0 ? [NSDate distantFuture] : [NSDate dateWithTimeIntervalSinceNow:timeout];
         NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
         while (e) {
