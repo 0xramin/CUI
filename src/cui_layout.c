@@ -329,10 +329,10 @@ static void cui__measure_w(cui_ctx *ui, int i) {
                 pref = mx * (float)cols + cg; minc = mx_min * (float)cols + cg;
             }
         } else { pref = mx; minc = mx_min; }
-        float padw = n->pad[1] + n->pad[3];
-        pref += padw; minc += padw;
-        if (n->flags & CUI_NF_SCROLL_X) minc = padw;
     }
+    float padw = n->pad[1] + n->pad[3];
+    pref += padw; minc += padw;
+    if (n->flags & CUI_NF_SCROLL_X) minc = padw;
     if (n->pref_hint > 0 && n->w.kind == CUI_SIZE_FIT) { pref = n->pref_hint; minc = CUI_MIN(minc, pref); }
     if (n->flags & CUI_NF_KEEP_W) minc = pref;
     if (n->flags & CUI_NF_ADAPTIVE) minc = CUI_MIN(minc, n->min_w);
@@ -516,10 +516,11 @@ static void cui__measure_h(cui_ctx *ui, int i) {
         ui->text_direction = n->rtl ? CUI_DIRECTION_RTL : CUI_DIRECTION_LTR;
 #endif
         if (n->flags & CUI_NF_WRAP) {
-            lines = cui__text_wrap(ui, n->font, n->font_size, n->text, n->text_len, n->rect.w + 0.5f, NULL, 0);
+            float wrap_w = n->rect.w - n->pad[1] - n->pad[3] + 0.5f;
+            lines = cui__text_wrap(ui, n->font, n->font_size, n->text, n->text_len, wrap_w, NULL, 0);
             if (lines < 1) lines = 1;
             n->lines = cui__frame_alloc(ui, sizeof(cui_text_layout_line) * (size_t)lines);
-            cui__text_wrap(ui, n->font, n->font_size, n->text, n->text_len, n->rect.w + 0.5f, n->lines, lines);
+            cui__text_wrap(ui, n->font, n->font_size, n->text, n->text_len, wrap_w, n->lines, lines);
         } else {
             lines = 1;
             for (int k = 0; k < n->text_len; k++) if (n->text[k] == '\n') lines++;
@@ -566,10 +567,10 @@ static void cui__measure_h(cui_ctx *ui, int i) {
             if (n->dir == CUI_COLUMN) { pref = sum + gaps; minc = sum_min + gaps; }
             else { pref = mx; minc = mx_min; }
         }
-        float padh = n->pad[0] + n->pad[2];
-        pref += padh; minc += padh;
-        if (n->flags & CUI_NF_SCROLL_Y) minc = padh;
     }
+    float padh = n->pad[0] + n->pad[2];
+    pref += padh; minc += padh;
+    if (n->flags & CUI_NF_SCROLL_Y) minc = padh;
     if (n->h.kind == CUI_SIZE_FIXED) pref = minc = n->h.value;
     n->pref_h = cui__clamp_size(pref, n->min_h, n->max_h);
     n->minc_h = cui__clamp_size(CUI_MIN(minc, n->pref_h), n->min_h, n->max_h);
@@ -974,20 +975,22 @@ static void cui__paint_text_lines(cui_ctx *ui, cui_node *n) {
     float fh = cui__font_line_height(ui, n->font, n->font_size);
     float top_pad = (lh - fh) * 0.5f;
     bool tab = (n->flags & CUI_NF_TABULAR) != 0;
+    /* sides mirror as they do for a container: pad[3] is the start */
+    cui_rect r = { n->rect.x + n->pad[n->rtl ? 1 : 3], n->rect.y + n->pad[0], n->rect.w - n->pad[1] - n->pad[3], n->rect.h - n->pad[0] - n->pad[2] };
     int align = n->text_align;
     if (align == CUI_TEXT_START) align = n->rtl ? CUI_TEXT_RIGHT : CUI_TEXT_LEFT;
     else if (align == CUI_TEXT_END) align = n->rtl ? CUI_TEXT_LEFT : CUI_TEXT_RIGHT;
     if (n->flags & CUI_NF_WRAP && n->lines) {
         for (int k = 0; k < n->text_lines; k++) {
             cui_text_layout_line *L = &n->lines[k];
-            float x = n->rect.x;
+            float x = r.x;
             /* line widths come from wrapping, which measures proportional figures */
             float lw = n->rtl || (tab && align != CUI_TEXT_LEFT) ? cui__text_width(ui, n->font, n->font_size, n->text + L->start, L->end - L->start, tab) : L->width;
-            if (align == CUI_TEXT_CENTER) x += (n->rect.w - lw) * 0.5f;
-            else if (align == CUI_TEXT_RIGHT) x += n->rect.w - lw;
+            if (align == CUI_TEXT_CENTER) x += (r.w - lw) * 0.5f;
+            else if (align == CUI_TEXT_RIGHT) x += r.w - lw;
             ui->text_fx_base = L->start;
-            ui->text_fx_line_y = n->rect.y + lh * (float)k;
-            cui__draw_text_line(ui, n->font, n->font_size, x, n->rect.y + top_pad + lh * (float)k, n->text_color,
+            ui->text_fx_line_y = r.y + lh * (float)k;
+            cui__draw_text_line(ui, n->font, n->font_size, x, r.y + top_pad + lh * (float)k, n->text_color,
                                 n->text + L->start, L->end - L->start, tab);
         }
         return;
@@ -998,14 +1001,14 @@ static void cui__paint_text_lines(cui_ctx *ui, cui_node *n) {
         if (p == n->text_len || n->text[p] == '\n') {
             int len = p - start;
             float w = cui__text_width(ui, n->font, n->font_size, n->text + start, len, tab);
-            float x = n->rect.x;
-            if (w < n->rect.w) {
-                if (align == CUI_TEXT_CENTER) x += (n->rect.w - w) * 0.5f;
-                else if (align == CUI_TEXT_RIGHT) x += n->rect.w - w;
+            float x = r.x;
+            if (w < r.w) {
+                if (align == CUI_TEXT_CENTER) x += (r.w - w) * 0.5f;
+                else if (align == CUI_TEXT_RIGHT) x += r.w - w;
             }
             ui->text_fx_base = start;
-            ui->text_fx_line_y = n->rect.y + lh * (float)k;
-            cui__draw_text_ellipsis(ui, n->font, n->font_size, x, n->rect.y + top_pad + lh * (float)k, n->rect.w,
+            ui->text_fx_line_y = r.y + lh * (float)k;
+            cui__draw_text_ellipsis(ui, n->font, n->font_size, x, r.y + top_pad + lh * (float)k, r.w,
                                     n->text_color, n->text + start, len, tab);
             start = p + 1;
             k++;

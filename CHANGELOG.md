@@ -25,6 +25,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - Format bar and shortcut recorder: on macOS they name the keys of a Mac. The format bar showed "Ctrl B" for Command and B, and the recorder showed "Super" while Command was held. On Windows and Linux the recorder now says "Win" there, as it does once the shortcut is recorded ([#288](https://github.com/yappologistic/CUI/pull/288), [#287](https://github.com/yappologistic/CUI/issues/287)).
 - Stack trace: the error icon and the copy button are level with the first line of the error, and the header of an error without a message is no longer too tall ([#292](https://github.com/yappologistic/CUI/pull/292), [#290](https://github.com/yappologistic/CUI/issues/290)).
 - Activity rings: the text in the middle keeps clear of the innermost ring. It was sized without regard to the rings, so with three of them it touched the last one ([#309](https://github.com/yappologistic/CUI/pull/309), [#308](https://github.com/yappologistic/CUI/issues/308)).
+- Month calendar: the names of the weekdays start where the numbers under them do, and the unit of `cui_readout` sits on the baseline of its value. Both had asked for it with padding, which text did not keep.
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 
