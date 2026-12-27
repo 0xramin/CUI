@@ -1940,7 +1940,7 @@ SCENE(compare_stack) {
         static const unsigned cols[] = { 0xc8553d, 0x2d3047, 0x5b8e7d };
         cui_card_stack_begin(ui, "deck", 3, &(cui_card_stack_opts){ .width = CUI_PX(240), .height = 200 });
         for (int k = 0; k < 3; k++) cui_card_stack_item(ui, k) {
-            cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .bg = CUI_RGB(cols[k]), .radius = 25, .pad = 20, .justify = CUI_JUSTIFY_END, .gap = 4) {
+            cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .bg = CUI_RGB(cols[k]), .radius = 18, .pad = 20, .justify = CUI_JUSTIFY_END, .gap = 4) {
                 cui_text(ui, names[k], .font = CUI_FONT_DISPLAY, .size = 22, .color = CUI_RGB(0xffffff));
                 cui_text(ui, "Swipe right to save", .size = 13, .font = CUI_FONT_MEDIUM, .color = CUI_RGBA(0xfffffff0));
             }
