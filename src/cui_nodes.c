@@ -684,7 +684,7 @@ static void cui__ne_drag_nodes(cui_ctx *ui, cui__ne_build *b) {
     st->last_x = mx; st->last_y = my;
     if (!ui->mdown[0]) {
         /* a plain click on one of several selected nodes selects just that one */
-        if (st->mode == NE_PEND_DRAG && !st->press_mod && st->press_was_sel) cui__ne_select_only(ui, st, st->press_node);
+        if (st->mode == NE_PEND_DRAG && !st->press_mod && st->press_was_sel && !ui->release_away) cui__ne_select_only(ui, st, st->press_node);
         st->mode = NE_IDLE;
     }
 }
@@ -724,7 +724,7 @@ static void cui__ne_wire(cui_ctx *ui, cui__ne_build *b, const cui__ne_set *prev)
     }
     ui->animating = true;
     if (!ui->mdown[0]) {
-        cui__ne_finish_wire(ui, st, prev);
+        if (!ui->release_away) cui__ne_finish_wire(ui, st, prev);
         st->mode = NE_IDLE;
         st->has_target = false;
     }
@@ -1553,7 +1553,7 @@ static void cui__bd_connect(cui_ctx *ui, cui__bd_build *b, const cui__bd_set *pr
     ui->animating = true;
     if (ui->mdown[0]) return;
     float dx = mx - st->press_x, dy = my - st->press_y;
-    if (dx * dx + dy * dy > CUI__NC_DRAG * CUI__NC_DRAG) {
+    if (dx * dx + dy * dy > CUI__NC_DRAG * CUI__NC_DRAG && !ui->release_away) {
         if (st->ln_has_target) {
             bool dup = false;
             for (int i = 0; i < prev->link_n; i++) {
@@ -1874,7 +1874,7 @@ static void cui__bd_drag(cui_ctx *ui, cui__bd_build *b) {
     st->last_x = mx; st->last_y = my;
     if (!ui->mdown[0]) {
         /* a plain click on one of several selected items selects just that one */
-        if (st->mode == BD_PEND_DRAG && !st->press_mod && st->press_was_sel) cui__bd_select_only(ui, st, st->press_item);
+        if (st->mode == BD_PEND_DRAG && !st->press_mod && st->press_was_sel && !ui->release_away) cui__bd_select_only(ui, st, st->press_item);
         if (st->mode == BD_DRAG) st->snap_moved = b->snap > 0;
         st->mode = BD_IDLE;
     }

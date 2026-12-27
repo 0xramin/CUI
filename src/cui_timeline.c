@@ -965,6 +965,7 @@ static void cui__tle_drag(cui__tle_frame *f) {
  * nothing clears the selection; a box selects the keys inside it */
 static void cui__tle_release(cui__tle_frame *f) {
     cui__tl_state *st = f->st;
+    if (!st->moved && f->ui->release_away) { st->mode = TL_IDLE; return; }
     cui_timeline_track *tracks = f->tracks;
     int count = f->count;
     bool additive = (st->mods & (CUI_MOD_SHIFT | CUI_MOD_PRIMARY)) != 0;

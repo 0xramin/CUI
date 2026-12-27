@@ -717,7 +717,7 @@ cui_graph_result cui_graph_view_ex(cui_ctx *ui, const char *id_str, const cui_gr
             cui__set_cursor(ui, CUI_CURSOR_MOVE);
         }
         if (s->mode && !ui->mdown[0]) {
-            if (s->mode == 1) {
+            if (s->mode == 1 && !ui->release_away) {
                 *sel = s->press_node;
                 if (s->press_node >= 0) { res.clicked = s->press_node; if (bi.double_clicked || ui->click_count >= 2) res.activated = s->press_node; }
             }

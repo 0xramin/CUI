@@ -552,11 +552,19 @@ void cui_input_mouse_move(cui_ctx *ui, float x, float y) {
     ui->mx = x; ui->my = y; ui->mouse_inside = true;
 }
 
+/** Move a pointer that left the window away from everything. While a button is held, and on the
+ * frame it is released, the pointer stays where it was: what it drags must not jump. */
+static void cui__pointer_away(cui_ctx *ui) {
+    if (ui->mouse_inside) return;
+    for (int i = 0; i < 3; i++) if (ui->mdown[i] || ui->mreleased[i]) return;
+    ui->mx = ui->my = -1e6f;
+}
+
 void cui_input_mouse_leave(cui_ctx *ui) {
     const cui_input_event event = { .kind = CUI_INPUT_MOUSE_LEAVE };
     if (cui__input_handled(ui, &event)) return;
     ui->mouse_inside = false;
-    ui->mx = ui->my = -1e6f;
+    cui__pointer_away(ui);
     cui__poke(ui);
 }
 
@@ -600,6 +608,7 @@ void cui_input_mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
             if (ui->in_frame) cui__flush_clicks(ui);
         }
     }
+    if (!down && ui->mdown[b] && b == CUI_MOUSE_LEFT) ui->release_away = !ui->mouse_inside;
     if (!down && ui->mdown[b]) {
         ui->mreleased[b] = true;
         if (b == CUI_MOUSE_LEFT) { ui->release_x = ui->mx; ui->release_y = ui->my; }
@@ -771,6 +780,7 @@ void cui_input_focus(cui_ctx *ui, bool focused) {
     if (cui__input_handled(ui, &event)) return;
     ui->window_focused = focused;
     if (!focused) {
+        if (ui->mdown[CUI_MOUSE_LEFT]) ui->release_away = !ui->mouse_inside;
         memset(ui->kdown, 0, sizeof ui->kdown);
         memset(ui->component_input.blocked_keys, 0, sizeof ui->component_input.blocked_keys);
         /* a held left button counts as released where the pointer was last seen */
@@ -1226,6 +1236,7 @@ void cui_end_frame(cui_ctx *ui) {
 
     /* clear per frame input */
     for (int i = 0; i < 3; i++) { ui->mpressed[i] = false; ui->mreleased[i] = false; }
+    cui__pointer_away(ui);
     for (int i = 0; i < CUI_TOUCH_MAX; i++) { ui->tpressed[i] = false; ui->treleased[i] = false; }
     ui->scroll_dx = ui->scroll_dy = 0;
     memset(ui->kpressed, 0, sizeof ui->kpressed);

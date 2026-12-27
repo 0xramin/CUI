@@ -634,6 +634,7 @@ struct cui_ctx {
         bool blocked_keys[CUI_KEY_COUNT];
     } component_input;
     float mx, my, pmx, pmy;
+    bool release_away;             /* the pointer had left the window when the left button was let go: that ends a drag, but clicks and drops nothing */
     bool mouse_inside;
     bool mdown[3], mpressed[3], mreleased[3];
     float press_x, press_y, release_x, release_y;   /* where the left button was last pressed and released */

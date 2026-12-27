@@ -615,7 +615,7 @@ static void cui__flf_pointer(cui__flf *f) {
         cui__set_cursor(ui, CUI_CURSOR_MOVE);
         f->user_moved = true;
         if (!ui->mdown[0]) st->mode = FL_IDLE;
-    } else if (st->mode == FL_PRESS && !ui->mdown[0]) {
+    } else if (st->mode == FL_PRESS && !ui->mdown[0] && !ui->release_away) {
         st->mode = FL_IDLE;
         int h = st->press_hit;
         bool in_rows = st->press_y >= f->c.body_y - CUI__FL_PADY;   /* a click on the ruler keeps the selection */
@@ -1720,7 +1720,7 @@ static void cui__trf_pointer(cui__trf *f) {
         cui__set_cursor(ui, CUI_CURSOR_MOVE);
         f->user_moved = true;
         if (!ui->mdown[0]) st->mode = TR_IDLE;
-    } else if (st->mode == TR_PRESS && !ui->mdown[0]) {
+    } else if (st->mode == TR_PRESS && !ui->mdown[0] && !ui->release_away) {
         st->mode = TR_IDLE;
         int h = st->press_hit;
         *f->sel = h;
