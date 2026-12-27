@@ -1208,6 +1208,32 @@ static bool cui__sw_clip_uniform_bg(const cui_draw_data *dd, int cmd_first, int 
                 if (is_quad) k += 3;
                 continue;
             }
+            float ex0 = CUI_MAX(fx0, cx0), ex1 = CUI_MIN(fx1, cx1);
+            float ey0 = CUI_MAX(fy0, cy0), ey1 = CUI_MIN(fy1, cy1);
+            if (ex1 <= (float)*sx0 + 8.0f && ex1 > (float)*sx0 && (int)ceilf(ex1) < *sx1) {
+                *sx0 = (int)ceilf(ex1);
+                if (is_quad) k += 3;
+                if (!cui__sw_cmd_clip(cmd, *sx0, *sy0, *sx1, *sy1, &cx0, &cy0, &cx1, &cy1)) break;
+                continue;
+            }
+            if (ex0 >= (float)*sx1 - 8.0f && ex0 < (float)*sx1 && (int)floorf(ex0) > *sx0) {
+                *sx1 = (int)floorf(ex0);
+                if (is_quad) k += 3;
+                if (!cui__sw_cmd_clip(cmd, *sx0, *sy0, *sx1, *sy1, &cx0, &cy0, &cx1, &cy1)) break;
+                continue;
+            }
+            if (ey1 <= (float)*sy0 + 8.0f && ey1 > (float)*sy0 && (int)ceilf(ey1) < *sy1) {
+                *sy0 = (int)ceilf(ey1);
+                if (is_quad) k += 3;
+                if (!cui__sw_cmd_clip(cmd, *sx0, *sy0, *sx1, *sy1, &cx0, &cy0, &cx1, &cy1)) break;
+                continue;
+            }
+            if (ey0 >= (float)*sy1 - 8.0f && ey0 < (float)*sy1 && (int)floorf(ey0) > *sy0) {
+                *sy1 = (int)floorf(ey0);
+                if (is_quad) k += 3;
+                if (!cui__sw_cmd_clip(cmd, *sx0, *sy0, *sx1, *sy1, &cx0, &cy0, &cx1, &cy1)) break;
+                continue;
+            }
             if (!is_quad) return false;
             const cui_vertex *q = &dd->vertices[ix[0]];
             if (!(q[0].y == q[1].y && q[1].x == q[2].x && q[2].y == q[3].y && q[3].x == q[0].x && q[0].x < q[1].x && q[0].y < q[3].y))
