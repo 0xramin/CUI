@@ -17680,18 +17680,39 @@ static void test_nav_highlight_redraw(void) {
     cui_destroy(ui);
 }
 
-typedef struct { cui_date d; float w; cui_id field; cui_direction dir; } dwidth_ctx;
+typedef struct { cui_date d; float w; cui_id field; cui_direction dir; bool range; cui_date_range r; } dwidth_ctx;
 static void build_dwidth(cui_ctx *ui, void *u) {
     dwidth_ctx *c = u;
-    cui_column(ui, .pad = 10, .direction = c->dir) { cui_date_picker(ui, "dp", &c->d, .width = CUI_PX(c->w)); c->field = cui_last_id(ui); }
+    cui_column(ui, .pad = 10, .direction = c->dir) {
+        if (c->range) cui_date_range_picker(ui, "dp", &c->r, .width = CUI_PX(c->w));
+        else cui_date_picker(ui, "dp", &c->d, .width = CUI_PX(c->w));
+        c->field = cui_last_id(ui);
+    }
 }
 /** The popup hugs the calendar: a wide field leaves no blank strip beside the days. It lines up
  * with the start of the field: its right edge in a right-to-left interface. */
 static void test_date_picker_popup_width(void) {
     printf("date picker: the popup is as wide as the calendar and at the start of its field\n");
+    float range_w[2];
+    for (int k = 0; k < 4; k++) {   /* two months and the presets take 713 points */
+        cui_ctx *ui = new_ctx();
+        dwidth_ctx c = { .w = k & 1 ? 780.0f : 200.0f, .dir = k & 2 ? CUI_DIRECTION_RTL : CUI_DIRECTION_LTR, .range = true };
+        run(ui, build_dwidth, &c, 3);
+        cui_id id = c.field;
+        cui_rect field = rect_of(ui, id);
+        click_at(ui, build_dwidth, &c, field.x + 20, field.y + field.h / 2);
+        run(ui, build_dwidth, &c, 30);
+        cui_rect popup = rect_of(ui, id ^ 0xDA7Fu);
+        range_w[k & 1] = popup.w;
+        CHECK(popup.w > 600);
+        if (k & 2) CHECK_NEAR(popup.x + popup.w, field.x + field.w, 0.6);
+        else CHECK_NEAR(popup.x, field.x, 0.6);
+        if (k & 1) CHECK_NEAR(range_w[1], range_w[0], 0.5);
+        cui_destroy(ui);
+    }
     for (int k = 0; k < 4; k++) {
         cui_ctx *ui = new_ctx();
-        dwidth_ctx c = { { 2026, 11, 14 }, k & 1 ? 500.0f : 200.0f, 0, k & 2 ? CUI_DIRECTION_RTL : CUI_DIRECTION_LTR };
+        dwidth_ctx c = { .d = { 2026, 11, 14 }, .w = k & 1 ? 500.0f : 200.0f, .dir = k & 2 ? CUI_DIRECTION_RTL : CUI_DIRECTION_LTR };
         run(ui, build_dwidth, &c, 3);
         cui_id id = c.field, pid = id ^ 0xDA7Eu;   /* the open popup's controls become the last id */
         cui_rect field = rect_of(ui, id);

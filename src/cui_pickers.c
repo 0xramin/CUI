@@ -533,7 +533,9 @@ bool cui_date_range_picker_ex(cui_ctx *ui, const char *id_str, cui_date_range *r
     if (col >= 0) cui__close(ui);
     ui->last_id = id;
     bool changed = false;
-    if (cui__popup_begin(ui, pid, id, CUI_PLACE_BOTTOM_START, 0, 0, 0, false)) {
+    int place = cui__prev_rtl(ui, id) ? CUI_PLACE_BOTTOM_END : CUI_PLACE_BOTTOM_START;   /* at the start of the field */
+    if (cui__popup_begin(ui, pid, id, place, 0, 0, 0, false)) {
+        ui->nodes[cui__current(ui)].min_w = 0;   /* as wide as the calendar, not the field */
         /* The popover adapts to the screen: presets beside two months, beside
          * one month, or above one month on a phone. */
         float avail = ui->vw - 16, month = 7 * 36, cal_w = month + 28, side = 157;
