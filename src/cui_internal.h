@@ -559,7 +559,7 @@ typedef struct cui_toast_item {
 typedef struct cui__popup_build {
     cui_id id;
     cui_id scroll_id;   /* the menu's inner scroll area, or 0 */
-    cui_id reveal_id;   /* an inner scroll area owned by the caller, for keyboard reveal */
+    cui_id reveal_id;   /* the scroll area that holds the rows: scroll_id, or a list of the caller's own */
     bool disabled_pushed;
     bool menu;
     int item_index;
@@ -877,7 +877,12 @@ enum { CUI__GRAB_LEFT = 1, CUI__GRAB_RIGHT = 2, CUI__GRAB_TOP = 4, CUI__GRAB_BOT
 int cui__grab_edges(cui_rect r, float x, float y, float in, float out);
 /* a dashed rounded rectangle, the dashes continuing round the corners (cui_pickers.c: the dropzone, gantt plans) */
 void cui__draw_dashed_rrect(cui_ctx *ui, cui_rect r, float rad, cui_color c, float th, float dash, float gap);
-typedef struct { int highlight; int item_count; int prev_item_count; bool keyboard; bool reveal; uint64_t reveal_frame; } cui__menu_nav;
+typedef struct {
+    int highlight, item_count, prev_item_count;
+    bool keyboard;             /* the keys moved the highlight last, not the pointer */
+    bool reveal;               /* scroll to the highlighted row, in this frame and the next */
+    uint64_t reveal_frame;
+} cui__menu_nav;
 /* outer margin kept between a floating layer and the window edges */
 #define CUI__FLOAT_MARGIN 8.0f
 /* salt for the scroll area that holds a menu popup's rows */
@@ -961,7 +966,7 @@ bool cui__grid_row_pressed(cui_ctx *ui, cui_mouse_button button);
 cui_color cui__backdrop(cui_ctx *ui);
 
 void cui__paint_scrollbars(cui_ctx *ui, cui_node *n, cui_rect clip);
-void cui__menu_reveal(cui_ctx *ui, cui_id scroll_id, cui_id row_id);
+void cui__menu_reveal(cui_ctx *ui, const cui__menu_nav *nav, int index, cui_id row);   /* scrolls to a menu row when the keys have just reached it (cui_overlay.c) */
 void cui__paint_nav_highlight(cui_ctx *ui, cui_node *n, void *data);
 void cui__paint_focus_ring_node(cui_ctx *ui, cui_node *n, void *data);
 void cui__paint_sheen(cui_ctx *ui, cui_node *n, void *data);   /* data: float strength or NULL */

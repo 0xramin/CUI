@@ -100,7 +100,8 @@ static void cui__panel_style(cui_ctx *ui, cui_node *n, float pad) {
 }
 
 /** Begins the panel of popup id beside anchor, handles Escape and presses outside, and opens the
- * block's id scope. Returns false when the popup is closed and has finished its exit. */
+ * block's id scope. Returns false when the popup is closed and has finished its exit. menu_scroll
+ * puts the rows of a menu in a scroll area; a menu with a list of its own that scrolls goes without. */
 bool cui__popup_begin_ex(cui_ctx *ui, cui_id id, cui_id anchor, int placement, float width, float pad, float gap, bool menu, bool menu_scroll) {
     cui_popup *p = cui__popup_get(ui, id, false);
     if (!p) return false;
@@ -159,23 +160,14 @@ bool cui__popup_begin_ex(cui_ctx *ui, cui_id id, cui_id anchor, int placement, f
         nav->prev_item_count = nav->item_count;
         nav->item_count = 0;
         if (p->open && cui__popup_is_topmost(ui, p) && nav->prev_item_count > 0) {
-            if (cui_key_pressed(ui, CUI_KEY_DOWN)) {
-                nav->highlight = (nav->highlight + 1) % nav->prev_item_count;
-                nav->keyboard = true;
-                nav->reveal = true;
-                nav->reveal_frame = ui->frame;
-            }
-            if (cui_key_pressed(ui, CUI_KEY_UP)) {
-                nav->highlight = nav->highlight <= 0 ? nav->prev_item_count - 1 : nav->highlight - 1;
-                nav->keyboard = true;
-                nav->reveal = true;
-                nav->reveal_frame = ui->frame;
-            }
+            bool down = cui_key_pressed(ui, CUI_KEY_DOWN), up_key = cui_key_pressed(ui, CUI_KEY_UP);
+            if (down) nav->highlight = (nav->highlight + 1) % nav->prev_item_count;
+            if (up_key) nav->highlight = nav->highlight <= 0 ? nav->prev_item_count - 1 : nav->highlight - 1;
+            if (down || up_key) { nav->keyboard = nav->reveal = true; nav->reveal_frame = ui->frame; }
         }
+        if (ui->scroll_dy != 0 || ui->scroll_dx != 0) nav->reveal = false;   /* the wheel wins */
         if (menu_scroll) {
             cui_id sid = id ^ CUI__MENU_SCROLL_SALT;
-            if (nav->reveal && ui->scroll_target == sid && (ui->scroll_dy != 0 || ui->scroll_dx != 0))
-                nav->reveal = false;
             if (p->open && p->opened_frame == ui->frame) {
                 cui_scroll_state *ss = cui_state(ui, sid, sizeof *ss);
                 memset(ss, 0, sizeof *ss);
@@ -210,12 +202,13 @@ void cui__popup_end(cui_ctx *ui) {
     }
 }
 
-/* Keep the keyboard-highlighted menu row inside the menu's scroll area. */
-void cui__menu_reveal(cui_ctx *ui, cui_id scroll_id, cui_id row_id) {
-    if (!scroll_id || !cui__has_prev_rect(ui, scroll_id) || !cui__has_prev_rect(ui, row_id)) return;
-    cui_scroll_state *ss = cui_state(ui, scroll_id, sizeof *ss);
-    if (ss->content_h <= ss->view_h + 0.5f) return;
-    cui__scroll_reveal(ui, scroll_id, row_id);
+/* Keeps the row that the keys highlighted inside the scroll area of the menu being built. */
+void cui__menu_reveal(cui_ctx *ui, const cui__menu_nav *nav, int index, cui_id row) {
+    if (!nav || !nav->reveal || nav->highlight != index || ui->pb_depth <= 0) return;
+    cui_id list = ui->pb_stack[ui->pb_depth - 1].reveal_id;
+    if (!list) return;
+    cui_scroll_state *ss = cui_state(ui, list, sizeof *ss);
+    if (ss->content_h > ss->view_h + 0.5f) cui__scroll_reveal(ui, list, row);
 }
 
 bool cui_popover_begin(cui_ctx *ui, const char *id, const cui_popover_opts *o) {
@@ -304,7 +297,7 @@ bool cui_menu_item_ex(cui_ctx *ui, const char *label, const cui_menu_item_opts *
     cui_pop_disabled(ui);
     if (r.hovered && nav && (ui->mx != ui->pmx || ui->my != ui->pmy || !nav->keyboard)) { nav->highlight = index; nav->keyboard = false; }
     bool hl = nav && nav->highlight == index && !disabled;
-    if (nav && nav->reveal && nav->highlight == index && b && b->reveal_id) cui__menu_reveal(ui, b->reveal_id, id);
+    cui__menu_reveal(ui, nav, index, id);
     cui__item_state *st = cui_state(ui, id, sizeof *st);
     cui__tween(ui, &st->hover, hl ? 1.0f : 0.0f, CUI__T_HIGHLIGHT);
     int i = cui__node_new(ui, id);
@@ -479,8 +472,6 @@ bool cui_select_ex(cui_ctx *ui, const char *id_str, const char *const *items, in
         sb.height = CUI_FIT;
         sb.max_height = 300;
         cui_id scid = cui_make_id(ui, "#list");
-        if (nav->reveal && ui->scroll_target == scid && (ui->scroll_dy != 0 || ui->scroll_dx != 0))
-            nav->reveal = false;
         ui->pb_stack[ui->pb_depth - 1].reveal_id = scid;
         cui__scroll_begin_ex(ui, scid, &sb, false);
         ui->nodes[cui__current(ui)].h = CUI_FIT;
