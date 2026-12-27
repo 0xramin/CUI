@@ -14026,7 +14026,19 @@ static void build_spacing(cui_ctx *ui, void *u) {
     }
 }
 
+static void build_spacing_buttons(cui_ctx *ui, void *u) {
+    cui_id *id = u;
+    static const char *const items[] = { "Draft" };
+    cui_row(ui) {
+        cui_split_button(ui, "Save", items, 1);
+        id[0] = cui_last_id(ui);
+        cui_confirm_button(ui, "Delete");
+        id[1] = cui_last_id(ui);
+    }
+}
+
 static void test_spacing(void) {
+    printf("theme: spacing scales the padding and gaps of buttons and the inspector\n");
     cui_ctx *ui = new_ctx();
     spacing_ctx a = { 0 };
     cui_theme *t = cui_theme_get(ui);
@@ -14055,6 +14067,17 @@ static void test_spacing(void) {
     /* Start two points left of the scaled divider, outside the unscaled handle. */
     drag(ui, build_spacing, &a, first.x - 5, center(first).y, first.x + 15, 3);
     CHECK(rect_of(ui, a.first).x == first.x + 20);
+    cui_destroy(ui);
+
+    /* the buttons that have padding of their own */
+    ui = new_ctx();
+    cui_id id[2];
+    run(ui, build_spacing_buttons, id, 2);
+    float split = rect_of(ui, id[0]).w, confirm = rect_of(ui, id[1]).w;
+    cui_theme_get(ui)->spacing = 0.6f;
+    run(ui, build_spacing_buttons, id, 60);
+    CHECK_NEAR(rect_of(ui, id[0]).w, split - (14 - 8) - (13 - 7), 0.1);
+    CHECK_NEAR(rect_of(ui, id[1]).w, confirm - 2 * (15 - 9), 0.1);
     cui_destroy(ui);
 }
 

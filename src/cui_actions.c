@@ -13,7 +13,7 @@ static int cui__find_node(cui_ctx *ui, cui_id id) {
 static float cui__btn_font(cui_ctx *ui, cui_control_size s) {
     return cui__fs(ui, s == CUI_SIZE_SM ? ui->theme.text_sm : s == CUI_SIZE_LG ? ui->theme.text_lg - 1 : ui->theme.text_body);
 }
-static float cui__btn_pad(cui_control_size s) { return s == CUI_SIZE_SM ? 12 : s == CUI_SIZE_LG ? 20 : 15; }
+static float cui__btn_pad(cui_ctx *ui, cui_control_size s) { return cui__space(ui, s == CUI_SIZE_SM ? 12 : s == CUI_SIZE_LG ? 20 : 15); }
 static float cui__btn_icon(cui_control_size s) { return s == CUI_SIZE_SM ? 14 : s == CUI_SIZE_LG ? 18 : 16; }
 
 /* ------------------------------------------------------------------------ */
@@ -64,7 +64,7 @@ int cui_split_button_ex(cui_ctx *ui, const char *label, const char *const *items
     mn->radius.tr = mn->radius.br = 0;
     mn->scale = 1;
     mn->border = 0;
-    mn->pad[1] = cui__btn_pad(o->size) - 2;
+    mn->pad[1] = CUI_MAX(cui__btn_pad(ui, o->size) - 2, 0.0f);
     cui_button_opts co = bo;
     co.icon = NULL;
     co.tooltip = "More options";
@@ -214,17 +214,17 @@ static void cui__paint_morph_spinner(cui_ctx *ui, cui_node *n, void *data) {
 }
 
 static float cui__face_width(cui_ctx *ui, const cui__morph_face *f, cui_control_size size) {
-    float w = cui__btn_pad(size) * 2;
+    float w = cui__btn_pad(ui, size) * 2;
     int len = f->label ? cui__display_len(f->label) : 0;
     if (len) w += cui__text_width(ui, CUI_FONT_MEDIUM, cui__btn_font(ui, size), f->label, len, false);
-    if (f->icon) w += cui__btn_icon(size) + (len ? 6 : 0);
+    if (f->icon) w += cui__btn_icon(size) + (len ? cui__space(ui, 6) : 0);
     return w;
 }
 
 static void cui__face_content(cui_ctx *ui, const cui__morph_face *f, cui_control_size size, cui_color fg, float alpha, float ty) {
     int row = cui__node_new(ui, 0);
     cui_node *r = &ui->nodes[row];
-    r->dir = CUI_ROW; r->align = CUI_ALIGN_CENTER; r->justify = CUI_JUSTIFY_CENTER; r->gap = 6;
+    r->dir = CUI_ROW; r->align = CUI_ALIGN_CENTER; r->justify = CUI_JUSTIFY_CENTER; r->gap = cui__space(ui, 6);
     r->w = CUI_FILL; r->h = CUI_FILL;
     r->opacity = CUI_MAX(0.001f, alpha);
     r->ty = ty;
