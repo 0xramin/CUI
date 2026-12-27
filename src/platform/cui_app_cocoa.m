@@ -685,7 +685,10 @@ bool cui__plat_gl_create(cui_app *app, bool vsync) {
     };
     NSOpenGLPixelFormat *pf = [[NSOpenGLPixelFormat alloc] initWithAttributes:attrs];
     if (!pf) {
-        NSOpenGLPixelFormatAttribute soft[] = { NSOpenGLPFAOpenGLProfile, NSOpenGLProfileVersion3_2Core, NSOpenGLPFADoubleBuffer, 0 };
+        NSOpenGLPixelFormatAttribute soft[] = {   /* with alpha too: a backdrop needs it */
+            NSOpenGLPFAOpenGLProfile, NSOpenGLProfileVersion3_2Core,
+            NSOpenGLPFAColorSize, 24, NSOpenGLPFAAlphaSize, 8, NSOpenGLPFADoubleBuffer, 0
+        };
         pf = [[NSOpenGLPixelFormat alloc] initWithAttributes:soft];
     }
     if (!pf) return false;
