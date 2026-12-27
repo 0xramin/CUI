@@ -636,16 +636,17 @@ static size_t cui__android_text_chunk(const char *s, size_t n, size_t max) {
 }
 
 /* a composing-span delete holds the rest of the queue until a frame has applied its
- * backspaces: ui->frame when it was drained */
-static bool cui__android_del_held;
-static uint64_t cui__android_del_frame;
+ * backspaces, and a key with Ctrl, Alt or Meta until a frame has seen the chord:
+ * ui->frame when it was drained */
+static bool cui__android_held;
+static uint64_t cui__android_held_frame;
 
 static void cui__android_textq_drain(cui_app *app) {
     /* the frame-pacing loop calls the wait several times before one frame: returning
      * after the delete is not enough, the next wait would drain the commit behind it
      * into the same frame */
-    if (cui__android_del_held && cui__android_del_frame == app->ui->frame) return;
-    cui__android_del_held = false;
+    if (cui__android_held && cui__android_held_frame == app->ui->frame) return;
+    cui__android_held = false;
     for (;;) {
         /* deferred commit tail: one bounded chunk per frame, serviced even when
          * the ring is empty, so the commit completes without another keystroke */
@@ -737,6 +738,12 @@ static void cui__android_textq_drain(cui_app *app) {
             return;
         }
         char *item = cui__android_textq.items[cui__android_textq.head].s;
+        /* a component takes a frame's keys before its text, so a key or a delete
+         * behind text waits until a frame has taken that text */
+        if ((*item == '\x02' || *item == '\x03') && app->ui->text_in_len > 0) {
+            pthread_mutex_unlock(&cui__android_textq.lock);
+            return;
+        }
         int item_gen = cui__android_textq.items[cui__android_textq.head].field_gen;
         cui__android_textq.items[cui__android_textq.head].s = NULL;
         cui__android_textq.head = (cui__android_textq.head + 1) % cui__android_textq.cap;
@@ -765,8 +772,8 @@ static void cui__android_textq_drain(cui_app *app) {
              * editor consumes this frame's keys after it reads the text, so a
              * same-frame commit would land before the deletions ("aa" for "ab"
              * in the one-time-code input) */
-            cui__android_del_held = true;
-            cui__android_del_frame = app->ui->frame;
+            cui__android_held = true;
+            cui__android_held_frame = app->ui->frame;
             free(item);
             return;
         } else if (*item == '\x03') {
@@ -789,6 +796,15 @@ static void cui__android_textq_drain(cui_app *app) {
                 int mods = cui__android_mods(meta);
                 cui_input_key(app->ui, k, true, mods);
                 cui_input_key(app->ui, k, false, mods);
+                /* the IME sends no release of the modifier itself: without this one
+                 * Ctrl stays down after a Copy, and the text that follows is ignored */
+                if (mods) cui_input_key(app->ui, CUI_KEY_NONE, false, 0);
+                if (mods & ~CUI_MOD_SHIFT) {
+                    cui__android_held = true;
+                    cui__android_held_frame = app->ui->frame;
+                    free(item);
+                    return;
+                }
             }
         } else if (*item == '\x05') {
             /* explicit-range delta from CuiActivity.sync(), Flutter setEditingState
@@ -956,9 +972,10 @@ static void cui__android_textq_drain(cui_app *app) {
 
 /* JNI entry points for CuiActivity (org.cui.hello); default visibility so
  * the JVM can look them up by name */
+void Java_org_cui_hello_CuiActivity_nativeKeyEvent(JNIEnv *env, jobject thiz, jint code, jint meta);
+
 __attribute__((visibility("default")))
 void Java_org_cui_hello_CuiActivity_nativeCommitText(JNIEnv *env, jobject thiz, jstring text) {
-    (void)thiz;
     if (!text) return;
     /* GetStringChars returns UTF-16; convert to standard UTF-8 ourselves —
      * GetStringUTFChars would give modified UTF-8 with 6-byte surrogate
@@ -966,14 +983,21 @@ void Java_org_cui_hello_CuiActivity_nativeCommitText(JNIEnv *env, jobject thiz, 
     char *utf8 = cui__android_utf16_to_utf8(env, text);
     if (utf8) {
         /* prefix so committed text can never collide with a command tag */
-        size_t n = strlen(utf8);
-        char *tagged = malloc(n + 2);
-        if (tagged) {
-            tagged[0] = '\x01';
-            memcpy(tagged + 1, utf8, n + 1);
-            cui__android_textq_push(tagged);
-            free(tagged);
+        char *tagged = malloc(strlen(utf8) + 2);
+        /* cui_input_text leaves control characters out, so a line break (a
+         * keyboard's Enter in the code editor) goes as the key */
+        for (const char *line = utf8; tagged && line; ) {
+            size_t n = strcspn(line, "\n");
+            if (n) {
+                tagged[0] = '\x01';
+                memcpy(tagged + 1, line, n);
+                tagged[n + 1] = 0;
+                cui__android_textq_push(tagged);
+            }
+            line = line[n] ? line + n + 1 : NULL;
+            if (line) Java_org_cui_hello_CuiActivity_nativeKeyEvent(env, thiz, AKEYCODE_ENTER, 0);
         }
+        free(tagged);
         free(utf8);
     }
 }
@@ -1370,7 +1394,9 @@ static void cui__android_motion_event(cui_app *app, AInputEvent *ev) {
                 a->tracked_id = -1;
                 return;
             }
-            cui_input_mouse_move(ui, a->down_x / s, a->down_y / s);
+            /* a cancelled gesture clicks nothing, as below */
+            if (base == AMOTION_EVENT_ACTION_CANCEL) cui_input_mouse_leave(ui);
+            else cui_input_mouse_move(ui, a->down_x / s, a->down_y / s);
             cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
             a->has_pointer = false;
             a->tracked_id = -1;
@@ -1684,7 +1710,7 @@ void cui__plat_wait(cui_app *app, double timeout) {
      * ui->ime.replace inside a frame; the wait path can run several times
      * before that happens, so never submit another replacement while one is
      * still pending — it would overwrite the first in the one-slot buffer.
-     * A queued selection report () updates the snapshot's caret inside the
+     * A queued selection report ("\x07") updates the snapshot's caret inside the
      * next frame (cui_begin_frame applies it to ui->ime.select): pushing the
      * document before it is applied would carry the OLD selection and drag the
      * IME's caret back for a frame */
