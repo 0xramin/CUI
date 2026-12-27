@@ -91,9 +91,12 @@ static void cui__nc_zoom_at(cui__nc_view *v, float nz, float sx, float sy) {
     v->ox = v->r.x + view->x; v->oy = v->r.y + view->y;
 }
 
-/* the wheel aimed at scroll_id zooms around the pointer; a sideways scroll pans */
+/* the wheel or a pinch aimed at scroll_id zooms around the pointer; a sideways scroll pans */
 static void cui__nc_wheel(cui_ctx *ui, cui__nc_view *v, cui_id scroll_id) {
-    if (!(v->has_rect && ui->scroll_target == scroll_id && (ui->scroll_dy != 0 || ui->scroll_dx != 0))) return;
+    if (!v->has_rect) return;
+    float pinch = cui__take_pinch(ui, scroll_id);
+    if (pinch != 1) cui__nc_zoom_at(v, v->z * pinch, ui->mx, ui->my);
+    if (!(ui->scroll_target == scroll_id && (ui->scroll_dy != 0 || ui->scroll_dx != 0))) return;
     if (ui->scroll_dy != 0) cui__nc_zoom_at(v, v->z * powf(1.12f, ui->scroll_dy), ui->mx, ui->my);
     if (ui->scroll_dx != 0) { v->view->x += ui->scroll_dx * 40.0f; v->ox = v->r.x + v->view->x; }
     ui->scroll_dx = ui->scroll_dy = 0;
@@ -225,17 +228,6 @@ static void cui__nc_paint_order(cui_ctx *ui, int canvas, const cui__nc_cards *un
     for (int k = 0; k < on; k++) ui->nodes[order[k]].next = k + 1 < on ? order[k + 1] : -1;
     en->abs_first = on ? order[0] : -1;
     en->abs_last = on ? order[on - 1] : -1;
-}
-
-/* the wheel goes to the canvas while the pointer is over its visible part */
-static void cui__nc_paint_wheel_hit(cui_ctx *ui, cui_id scroll_id, cui_rect r) {
-    cui_rect clip = ui->dl.clip_stack[ui->dl.clip_depth - 1];
-    float s = ui->scale;
-    cui_rect cp = { clip.x / s, clip.y / s, clip.w / s, clip.h / s };
-    cui_scroll_state *ss = cui_state(ui, scroll_id, sizeof *ss);
-    ss->view_w = r.w; ss->view_h = r.h;
-    ss->content_w = r.w + 1e6f; ss->content_h = r.h + 1e6f;
-    cui__paint_add_hit(ui, scroll_id, cui__rect_intersect(r, cp), CUI_NF_SCROLL_X | CUI_NF_SCROLL_Y);
 }
 
 /* dots on the grid, doubling their spacing when zoomed far out */
@@ -467,7 +459,7 @@ static void cui__paint_ne_canvas(cui_ctx *ui, cui_node *n, void *data) {
     cui__ne_state *st = b->st;
     cui_rect r = n->rect;
     cui__nc_view pv = cui__nc_paint_view(&b->v, r);
-    if (!b->disabled) cui__nc_paint_wheel_hit(ui, cui__ne_scroll_id(b->id), r);
+    if (!b->disabled) cui__paint_zoom_hit(ui, cui__ne_scroll_id(b->id), r, false);
     float z = b->v.z;
     cui_push_clip(ui, cui__rect_inset(r, 1));   /* the node's own clip starts after this paint */
     if (b->grid) cui__nc_paint_grid(ui, &pv, r);
@@ -1651,7 +1643,7 @@ static void cui__paint_bd_canvas(cui_ctx *ui, cui_node *n, void *data) {
     cui__bd_state *st = b->st;
     cui_rect r = n->rect;
     cui__nc_view pv = cui__nc_paint_view(&b->v, r);
-    if (!b->disabled) cui__nc_paint_wheel_hit(ui, cui__bd_scroll_id(b->id), r);
+    if (!b->disabled) cui__paint_zoom_hit(ui, cui__bd_scroll_id(b->id), r, false);
     cui_push_clip(ui, cui__rect_inset(r, 1));   /* the node's own clip starts after this paint */
     if (b->grid) cui__nc_paint_grid(ui, &pv, r);
     /* lines, under the items; the selected one last, on top */

@@ -10,6 +10,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - Text fields (`cui_input`, `cui_search` and `cui_textarea`) take `.badge` and `.badge_tone` in `cui_input_opts`, drawing a small tinted badge at the trailing edge of the field (after `suffix` and before trailing action buttons). See [Text field](docs/components.md#text-field) ([#307](https://github.com/yappologistic/CUI/pull/307), [#306](https://github.com/yappologistic/CUI/issues/306)).
 - Month calendar: with `.movable`, events can be dragged to another day. `cui_month_result` reports the event and the number of days in `moved` and `moved_days`, and Esc gives the drag up ([#266](https://github.com/yappologistic/CUI/pull/266), [#265](https://github.com/yappologistic/CUI/issues/265)).
 - `cui_input_scroll_phase` lets a window backend say whether scrolling comes from fingers on a trackpad, from their momentum or from a wheel, and that the system cancelled the swipe; the macOS backend does. An input hook gets it as `CUI_INPUT_SCROLL_PHASE`, with the new field `phase` of `cui_input_event`. See [Input reference](docs/integration.md#input-reference) ([#316](https://github.com/yappologistic/CUI/pull/316)).
+- Pinch to zoom: a pinch on a trackpad zooms the board, the node editor, the graph view, the flame graph, the trace viewer, the timeline editor, the candlestick chart and the image viewer around the pointer. It goes to the innermost of them, also over an area that scrolls. The macOS window sends it; other backends can with `cui_input_pinch`. A canvas of your own takes it with `cui_pinch_region` and `cui_pinch_take`. See [Wheel and pinch input](docs/custom-components.md#wheel-and-pinch-input) ([#310](https://github.com/yappologistic/CUI/issues/310), [#311](https://github.com/yappologistic/CUI/pull/311)).
 
 ### Fixed
 
@@ -40,6 +41,8 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - The arrows of a carousel stay while the pointer is on them, and it no longer moves on by itself then or while the pointer is on something in a slide. See [Carousel](docs/components-more.md#carousel) ([#335](https://github.com/yappologistic/CUI/issues/335), [#340](https://github.com/yappologistic/CUI/pull/340)).
 - A ruler slider moves by the axis a scroll goes along: a swipe on a trackpad no longer moves it by its drift along the other one, nor makes it flicker at a limit. See [Ruler and histogram sliders](docs/components-more.md#ruler-and-histogram-sliders) ([#336](https://github.com/yappologistic/CUI/issues/336), [#341](https://github.com/yappologistic/CUI/pull/341)).
 - A scroll stays with what was under the pointer when it began: an image viewer, a chart or another scroll area that the page brings under the pointer no longer takes the rest of it. See [Input reference](docs/integration.md#input-reference) ([#343](https://github.com/yappologistic/CUI/issues/343), [#345](https://github.com/yappologistic/CUI/pull/345)).
+- Timeline editor: zooming while a key or a clip is dragged no longer changes its time ([#311](https://github.com/yappologistic/CUI/pull/311)).
+- Candlestick chart: a wheel that arrives together with the pointer zooms the chart instead of scrolling the page ([#311](https://github.com/yappologistic/CUI/pull/311)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 

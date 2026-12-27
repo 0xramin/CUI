@@ -422,6 +422,11 @@ cui_rect cui__xform_rect(cui_ctx *ui, cui_rect r);
 void cui__paint_add_hit(cui_ctx *ui, cui_id id, cui_rect r, uint32_t flags);
 /* From a paint callback: the wheel over r (inside the current clip) goes to id, ahead of any scroll area under it. */
 void cui__paint_wheel_hit(cui_ctx *ui, cui_id id, cui_rect r);
+/* The same for a canvas that zooms: it takes the wheel, and a pinch, which goes to the innermost of these
+ * areas and passes any scroll area. While disabled it leaves the pinch to a canvas around it. */
+void cui__paint_zoom_hit(cui_ctx *ui, cui_id id, cui_rect r, bool disabled);
+/* The factor of the pinch aimed at `id`, consumed; 1 for none. */
+float cui__take_pinch(cui_ctx *ui, cui_id id);
 /* The screen pointer in the layout space of wheel area `id`, using its last paint transform. */
 cui_vec2 cui__wheel_point(cui_ctx *ui, cui_id id);
 bool cui__pointer_outside(cui_ctx *ui);   /* of the window: it left, or a drag is followed beyond the edge */
@@ -470,9 +475,9 @@ typedef struct cui_hit {
 typedef struct { cui_id id; bool inactive; } cui__focus_scope;
 typedef struct { cui_id id, layer; cui__focus_scope scope; bool component_input; } cui__focus_entry;   /* component_input: a canvas that routes its own keys */
 
-/* Hit-only flags for controls whose wheel range is separate from layout scroll.
+/* Hit-only flags for controls whose wheel range is separate from layout scroll, and for what zooms with a pinch.
  * They share cui_hit.flags with the CUI_NF_* node flags, so they sit above all of them. */
-enum { CUI_HIT_WHEEL_UP = 1 << 20, CUI_HIT_WHEEL_DOWN = 1 << 21 };
+enum { CUI_HIT_WHEEL_UP = 1 << 20, CUI_HIT_WHEEL_DOWN = 1 << 21, CUI_HIT_PINCH = 1 << 22 };
 typedef char cui__hit_flags_above_node_flags[(unsigned)CUI_HIT_WHEEL_UP > (unsigned)CUI_NF_OVERLAY ? 1 : -1];
 
 /* For the wheel's x alone; y goes on to the page. Components set them on their node. */
@@ -619,6 +624,7 @@ struct cui_ctx {
     cui_hit *prev_hits; int prev_hit_count, prev_hit_cap;
     cui_id hot, hot_layer;          /* topmost interactive item under the mouse */
     cui_id scroll_target;           /* topmost scroll area under the mouse */
+    cui_id pinch_target;            /* topmost zoomable area under the mouse, while a pinch goes on */
     cui_id active;                  /* item being pressed/dragged */
     bool active_clicked;            /* active press already fired r.clicked */
     cui_id focus;                   /* keyboard focus */
@@ -665,6 +671,7 @@ struct cui_ctx {
         float first_x, first_y, last_x, last_y;
     } pending_clicks;               /* input collected before the frame clock advances */
     float scroll_dx, scroll_dy;
+    float pinch;                   /* the logarithm of this frame's pinch factor, 0 for none */
     /* multi-touch; fingers land in slot 0..CUI_TOUCH_MAX-1 as the platform
      * reports them, and the per-frame pressed/released flags reset each frame */
     bool tdown[CUI_TOUCH_MAX], tpressed[CUI_TOUCH_MAX], treleased[CUI_TOUCH_MAX];

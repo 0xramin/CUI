@@ -278,7 +278,8 @@ typedef enum cui_cursor {
 typedef enum cui_input_event_kind {
     CUI_INPUT_MOUSE_MOVE, CUI_INPUT_MOUSE_BUTTON, CUI_INPUT_MOUSE_LEAVE,
     CUI_INPUT_SCROLL, CUI_INPUT_KEY, CUI_INPUT_TEXT, CUI_INPUT_FOCUS,
-    CUI_INPUT_TOUCH, CUI_INPUT_TOUCH_MOVE, CUI_INPUT_SCROLL_PHASE
+    CUI_INPUT_TOUCH, CUI_INPUT_TOUCH_MOVE, CUI_INPUT_SCROLL_PHASE,
+    CUI_INPUT_PINCH
 } cui_input_event_kind;
 /* What the cui_input_scroll calls that follow come from, for a backend that
  * knows. A swipe row then moves with the fingers, rests while they rest and
@@ -302,6 +303,7 @@ typedef struct cui_input_event {
     bool focused;              /* window focus only */
     const char *text;          /* text only; NUL terminated, borrowed */
     cui_scroll_phase phase;    /* scroll phase only; it may repeat the last one */
+    float scale;               /* pinch only, as cui_input_pinch takes it */
 } cui_input_event;
 typedef bool (*cui_input_hook_fn)(cui_ctx *ui, const cui_input_event *event, void *user);
 /* NULL unregisters. Install before input delivery; do not change inside hook. */
@@ -329,6 +331,10 @@ CUI_API void cui_input_mouse_move(cui_ctx *ui, float x, float y);
 CUI_API void cui_input_mouse_button(cui_ctx *ui, cui_mouse_button button, bool down);
 CUI_API void cui_input_mouse_leave(cui_ctx *ui);  /* while a button is held, the pointer stays where it was until the release */
 CUI_API void cui_input_scroll(cui_ctx *ui, float dx, float dy);  /* in lines; +dy scrolls up */
+/* A pinch on a trackpad: how much the fingers spread since the last call, as a
+ * factor (1.1 zooms in by a tenth, 0.9 out). It goes to the innermost component
+ * under the pointer that zooms, and never scrolls. */
+CUI_API void cui_input_pinch(cui_ctx *ui, float scale);
 CUI_API void cui_input_key(cui_ctx *ui, cui_key key, bool down, int mods);
 CUI_API void cui_input_text(cui_ctx *ui, const char *utf8);  /* ASCII control characters are left out; send their keys */
 CUI_API void cui_input_focus(cui_ctx *ui, bool window_focused);
@@ -1330,8 +1336,8 @@ typedef struct cui_image_opts {
 } cui_image_opts;
 CUI_API void cui_image_ex(cui_ctx *ui, cui_texture tex, const cui_image_opts *opts);
 
-/* Image viewer: zoom and pan a picture. The wheel (or a pinch, which comes
- * as Ctrl+wheel) zooms around the pointer, dragging pans, double-click
+/* Image viewer: zoom and pan a picture. The wheel or a pinch
+ * zooms around the pointer, dragging pans, double-click
  * switches between fitting the view and 100%. With the viewer focused, + and
  * - zoom, 0 fits, 1 shows actual pixels and the arrows pan. Zoom and pan ease.
  * Keep a cui_image_view to keep the zoom and position (zeroed: fit). */
@@ -2432,7 +2438,7 @@ typedef struct cui_radial_gauge_opts {
 CUI_API void cui_radial_gauge_ex(cui_ctx *ui, const char *id, float value, float min, float max, const cui_radial_gauge_opts *opts);
 
 /* Candlestick chart: open, high, low and close per period with volume under
- * it, for prices. The wheel zooms around the pointer, dragging (or Shift+wheel)
+ * it, for prices. The wheel or a pinch zooms around the pointer, dragging (or Shift+wheel)
  * pans, a crosshair shows each candle's values, and the price axis fits the
  * candles in view. Zoomed out past a few points per candle, candles merge
  * per pixel column, so a long history stays fast. When the view shows the
@@ -3365,7 +3371,7 @@ CUI_API const char *cui_key_name(cui_key key);
  *     }
  *
  * Node, pin and link ids are your own integers (pin ids unique in the
- * editor). Scroll to zoom around the pointer; pan with the middle button or
+ * editor). Scroll or pinch to zoom around the pointer; pan with the middle button or
  * Space and drag. Drag a card to move it (with the rest of the selection),
  * click to select, Shift or Ctrl to add, drag on the empty canvas for a
  * marquee. Drag from a pin to make a link; drag a link's input end off its
@@ -3445,7 +3451,7 @@ CUI_API bool cui_node_deleted(cui_ctx *ui, int *node_id);
  * and scaled with the view, and stays interactive at any zoom. Strings and
  * other data it shows must live until the end of the frame, as for every
  * component.
- * Mouse: the wheel zooms around the pointer; dragging the empty canvas pans
+ * Mouse: the wheel or a pinch zooms around the pointer; dragging the empty canvas pans
  * it (Shift or Ctrl, Command on macOS, and drag draws a marquee; with .drag_selects the other
  * way round), as do the middle button and Space and drag. Drag an item to
  * move it with the rest of the selection, its edges and corners to resize
@@ -4092,7 +4098,7 @@ CUI_API void cui_hex_view_goto(cui_ctx *ui, const char *id, size_t offset);
  * (0: hashed from the name), so the same function keeps its color.
  *
  * Mouse: wheel scrolls overflowing rows; on the ruler or when all rows fit it
- * zooms at the pointer. Ctrl/Cmd+vertical wheel zooms; Shift+wheel or a sideways
+ * zooms at the pointer. Ctrl/Cmd+vertical wheel or a pinch zooms; Shift+wheel or a sideways
  * scroll pans time. Drag pans sideways and up/down. Click selects
  * a span (empty space clears), double-click zooms to fit it (on empty space:
  * fits everything). Hover shows a tooltip: name, duration and its share of
@@ -4439,7 +4445,7 @@ CUI_API int cui_seed_field_ex(cui_ctx *ui, const char *label, uint32_t *seed, bo
  * kept); drag a clip to move it, its ends to trim it; click a track name to
  * select its keys. Wheel scrolls the track list or overflowing rows. On the
  * time ruler or when all rows fit in the plot, it zooms at the pointer.
- * Ctrl/Cmd+vertical wheel zooms anywhere, Shift+wheel or sideways scroll pans time, and
+ * Ctrl/Cmd+vertical wheel or a pinch zooms anywhere, Shift+wheel or sideways scroll pans time, and
  * a middle-button drag pans both ways. Hovering a key shows its time and
  * value.
  * Keys when focused: Left/Right step the playhead a frame (Shift: 10),
@@ -4732,7 +4738,7 @@ CUI_API cui_commit_graph_result cui_commit_graph_ex(cui_ctx *ui, const char *id,
 
 /* Nodes and directed edges laid out in layers (each edge points to a later
  * layer, cycles are broken), for build targets, packages, services or call
- * graphs. The layout is computed when the graph changes. Wheel zooms, drag
+ * graphs. The layout is computed when the graph changes. Wheel or pinch zooms, drag
  * pans, click selects; hovering a node lights up what it depends on and what
  * depends on it. F fits the graph. */
 typedef struct cui_graph_node {
@@ -4805,7 +4811,7 @@ CUI_API cui_waterfall_result cui_waterfall_ex(cui_ctx *ui, const char *id, const
  * nested spans, on one time ruler, with markers (frames, GC pauses, deploys)
  * drawn across every lane. Wheel scrolls the gutter or overflowing rows; the
  * ruler, marker strip and a plot whose rows fit zoom at the pointer. Ctrl/Cmd
- * plus vertical wheel zooms anywhere. Shift+wheel or sideways scroll pans time. Drag
+ * plus vertical wheel or a pinch zooms anywhere. Shift+wheel or sideways scroll pans time. Drag
  * pans, click selects a span, Shift+drag measures a time range. A lane's
  * name folds it. Keys: Left and Right step through the selected span's lane,
  * + and - zoom, F fits, Esc clears. Spans must be sorted by track, depth and
@@ -5558,6 +5564,15 @@ CUI_API void cui_wheel_region(cui_ctx *ui, cui_id id, cui_rect rect);
  * frame. Returns false and leaves *delta alone when no wheel came, and in a
  * disabled scope: call it in the scope the canvas was built in. */
 CUI_API bool cui_wheel_take(cui_ctx *ui, cui_id id, cui_vec2 *delta);
+/* The same for a pinch on a trackpad, for a canvas that zooms. Mark the part
+ * that takes it from the paint callback; it may share the id of a
+ * cui_wheel_region. Where a canvas marks none, a pinch goes on to a zoomable
+ * component around it, such as a board. */
+CUI_API void cui_pinch_region(cui_ctx *ui, cui_id id, cui_rect rect);
+/* Returns the pinch aimed at a cui_pinch_region id this frame, as a factor to
+ * multiply the zoom by, and consumes it. Returns false and leaves *scale alone
+ * when no pinch came, and in a disabled scope. */
+CUI_API bool cui_pinch_take(cui_ctx *ui, cui_id id, float *scale);
 
 /* Persistent per-id storage for your own components (zeroed on first use).
  * State not used for about 300 frames is freed (and zeroed again if it comes

@@ -1138,19 +1138,29 @@ void cui__paint_add_hit(cui_ctx *ui, cui_id id, cui_rect r, uint32_t flags) { cu
 
 #define CUI__WHEEL_XFORM 0x5E1F0A2Du   /* salts the id of a wheel area's recorded transform */
 
-void cui__paint_wheel_hit(cui_ctx *ui, cui_id id, cui_rect r) {
+/* the visible part of r, on the screen: under the transform and inside the clip of the moment */
+static cui_rect cui__paint_visible(cui_ctx *ui, cui_rect r) {
     cui_rect clip = ui->dl.clip_stack[ui->dl.clip_depth - 1];
     float s = ui->scale;
-    cui_rect cp = { clip.x / s, clip.y / s, clip.w / s, clip.h / s };
+    return cui__rect_intersect(cui__xform_rect(ui, r), (cui_rect){ clip.x / s, clip.y / s, clip.w / s, clip.h / s });
+}
+
+void cui__paint_wheel_hit(cui_ctx *ui, cui_id id, cui_rect r) {
+    float s = ui->scale;
     /* it can always scroll, so the wheel stops here instead of going on to the page */
     cui_scroll_state *ss = cui_state(ui, id, sizeof *ss);
     ss->view_w = r.w; ss->view_h = r.h;
     ss->content_w = r.w + 1e6f; ss->content_h = r.h + 1e6f;
-    cui__add_hit(ui, id, cui__rect_intersect(cui__xform_rect(ui, r), cp), CUI_NF_SCROLL_X | CUI_NF_SCROLL_Y);
+    cui__add_hit(ui, id, cui__paint_visible(ui, r), CUI_NF_SCROLL_X | CUI_NF_SCROLL_Y);
     /* the transform it was drawn with, for cui__wheel_point while the wheel is handled next frame */
     cui_xform x = ui->dl.xform_stack[ui->dl.xform_depth - 1];
     cui_xform *wx = cui_state(ui, id ^ CUI__WHEEL_XFORM, sizeof *wx);
     *wx = (cui_xform){ .scale = x.scale, .ox = x.ox / s, .oy = x.oy / s };
+}
+
+void cui__paint_zoom_hit(cui_ctx *ui, cui_id id, cui_rect r, bool disabled) {
+    cui__paint_wheel_hit(ui, id, r);
+    if (!disabled) cui__add_hit(ui, id, cui__paint_visible(ui, r), CUI_HIT_PINCH);
 }
 
 cui_vec2 cui__wheel_point(cui_ctx *ui, cui_id id) {
@@ -1174,6 +1184,10 @@ float cui__chart_pan_delta(cui_ctx *ui) {
 
 void cui_wheel_region(cui_ctx *ui, cui_id id, cui_rect rect) {
     if (!cui_is_disabled(ui)) cui__paint_wheel_hit(ui, id, rect);   /* a disabled canvas leaves the wheel to the page */
+}
+
+void cui_pinch_region(cui_ctx *ui, cui_id id, cui_rect rect) {
+    if (!cui_is_disabled(ui)) cui__add_hit(ui, id, cui__paint_visible(ui, rect), CUI_HIT_PINCH);
 }
 
 void cui__paint(cui_ctx *ui) {

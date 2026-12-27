@@ -30,12 +30,12 @@ static void cui__checker(cui_ctx *ui, cui_rect r) {
 /* ------------------------------------------------------------------------ */
 
 typedef struct { cui_spring z, x, y; float press_mx, press_my, press_cx, press_cy; bool init, dragging; } cui__iv_state;
-typedef struct { cui_texture tex; float iw, ih, z, cx, cy; cui_id wheel; bool checker; } cui__iv_paint;
+typedef struct { cui_texture tex; float iw, ih, z, cx, cy; cui_id wheel; bool checker, disabled; } cui__iv_paint;
 
 static void cui__paint_viewer(cui_ctx *ui, cui_node *n, void *data) {
     cui__iv_paint *p = data;
     cui_rect r = n->rect;
-    cui__paint_wheel_hit(ui, p->wheel, r);
+    cui__paint_zoom_hit(ui, p->wheel, r, p->disabled);
     cui_rect dst = { r.x + r.w * 0.5f - p->cx * p->z, r.y + r.h * 0.5f - p->cy * p->z, p->iw * p->z, p->ih * p->z };
     if (p->checker) cui__checker(ui, cui__rect_intersect(dst, r));
     cui__draw_image_part(ui, p->tex, dst, r, ui->theme.radius_control, cui__rgba(255, 255, 255, 255));
@@ -73,9 +73,18 @@ bool cui_image_viewer_ex(cui_ctx *ui, const char *id_str, cui_texture tex, int i
         float px_ = cx + ((ax) - mcx) / z, py_ = cy + ((ay) - mcy) / z; \
         z = cui__clampf((nz), zmin, zmax); cx = px_ - ((ax) - mcx) / z; cy = py_ - ((ay) - mcy) / z; fitted = false; } while (0)
     const cui_vec2 at = cui__wheel_point(ui, wid);   /* the pointer in layout space */
+    const float pinch = pr.w > 0 ? cui__take_pinch(ui, wid) : 1;
+    if (pinch != 1 && st->init) {
+        z = st->z.x; cx = st->x.x; cy = st->y.x;   /* from what is shown, which may still be easing */
+        if (st->dragging && r.active && ui->mdown[0]) { cx -= (ui->mx - ui->pmx) / z; cy -= (ui->my - ui->pmy) / z; }   /* and moved along since */
+    }
     if (ui->scroll_target == wid && ui->scroll_dy != 0 && pr.w > 0) {
         CUI__IV_ZOOM(z * powf(1.2f, ui->scroll_dy), at.x, at.y);
         ui->scroll_dy = 0;
+    }
+    if (pinch != 1) {
+        CUI__IV_ZOOM(z * pinch, at.x, at.y);
+        st->dragging = false;   /* a drag starts over from here */
     }
     if (r.double_clicked && pr.w > 0) {
         if (z < 0.999f || fitted) CUI__IV_ZOOM(1.0f, at.x, at.y);
@@ -103,8 +112,8 @@ bool cui_image_viewer_ex(cui_ctx *ui, const char *id_str, cui_texture tex, int i
     cui__iv_clamp(&cx, &cy, z, vw, vh, iw, ih);
     if (fitted) *view = (cui_image_view){ 0, cx, cy };
     else *view = (cui_image_view){ z, cx, cy };
-    /* ease toward the view, except while dragging */
-    if (!st->init) { st->z.x = z; st->x.x = cx; st->y.x = cy; st->init = true; }
+    /* ease toward the view, except while dragging or pinching, which it follows at once */
+    if (!st->init || pinch != 1) { st->z.x = z; st->x.x = cx; st->y.x = cy; st->z.v = st->x.v = st->y.v = 0; st->init = true; }
     if (st->dragging) { st->x.x = cx; st->y.x = cy; st->x.v = st->y.v = 0; cui__spring(ui, &st->z, z, CUI_SPRING_SMOOTH); }
     else {
         cui__spring(ui, &st->z, z, 0.28f, 0.0f);
@@ -124,7 +133,7 @@ bool cui_image_viewer_ex(cui_ctx *ui, const char *id_str, cui_texture tex, int i
     cui__mark_interactive(ui, n, CUI_IF_FOCUSABLE);
     cui__focus_ring(ui, n, r.focus_visible ? 1.0f : 0.0f);
     cui__iv_paint *p = cui__frame_alloc(ui, sizeof *p);
-    p->tex = tex; p->iw = iw; p->ih = ih; p->z = st->z.x; p->cx = st->x.x; p->cy = st->y.x; p->wheel = wid; p->checker = o->checkerboard;
+    p->tex = tex; p->iw = iw; p->ih = ih; p->z = st->z.x; p->cx = st->x.x; p->cy = st->y.x; p->wheel = wid; p->checker = o->checkerboard; p->disabled = cui_is_disabled(ui);
     nd->paint = cui__paint_viewer;
     nd->paint_data = p;
     if (!o->no_toolbar) {
