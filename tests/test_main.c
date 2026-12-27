@@ -13300,6 +13300,27 @@ static void test_dials(void) {
     cui_destroy(ui);
 }
 
+/** A swipe on a trackpad is never quite straight: only the axis it goes along turns the control. */
+static void test_dial_scroll_axis(void) {
+    printf("knob and fader: the drift of a scroll along the other axis does not count\n");
+    static const cui_vec2 ways[] = { { 0, 1 }, { -1, 0 }, { -1, -0.1f }, { -1, 0.1f }, { 0.1f, 1 } };
+    cui_ctx *ui = new_ctx();
+    dial_ctx d = { 50, 20, 0, 0, { 0, 0 } };
+    run(ui, build_dials, &d, 3);
+    for (int fader = 0; fader < 2; fader++) {
+        const cui_vec2 at = center(fader ? d.fr : d.kr);
+        float *value = fader ? &d.fader : &d.knob;
+        const float start = fader ? -20 : 50, step = fader ? 0.54f : 1;   /* 1% of the range */
+        click_at(ui, build_dials, &d, at.x, at.y);   /* the wheel needs the focus */
+        for (int i = 0; i < 5; i++) {
+            *value = start;
+            for (int k = 0; k < 4; k++) { cui_input_scroll(ui, ways[i].x, ways[i].y); run(ui, build_dials, &d, 1); }
+            CHECK_NEAR(*value, start + 4 * step, 0.01);
+        }
+    }
+    cui_destroy(ui);
+}
+
 /* ---- radial gauge and candlestick chart ---- */
 typedef struct { cui_candle *c; int n; int hover; float value; cui_rect r; } cs_ctx;
 static void build_cs(cui_ctx *ui, void *u) {
@@ -15832,6 +15853,7 @@ int main(void) {
     test_code_editor_indented_text();
     test_diff();
     test_dials();
+    test_dial_scroll_axis();
     test_candles();
     test_disabled_candlestick_wheel();
     test_candlestick_focus_ring();
