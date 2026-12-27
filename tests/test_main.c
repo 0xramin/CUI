@@ -15933,6 +15933,13 @@ static void test_month_drag(void) {
     CHECK(draw_hash(ui) == before);
     mcd_release(ui, &c);
     CHECK(c.moves == 3 && c.clicks == 1 && !c.r.day_clicked && c.sel.year == 0);
+    /* let go after the pointer left the window: nobody chose a day */
+    mcd_press(ui, &c, p);
+    cui_input_mouse_move(ui, p.x, p.y + 100);
+    run(ui, build_mcd, &c, 1);
+    cui_input_mouse_leave(ui);
+    mcd_release(ui, &c);
+    CHECK(c.moves == 3 && c.clicks == 1 && !c.r.day_clicked);
     /* the events go away while one is held */
     mcd_press(ui, &c, p);
     cui_input_mouse_move(ui, p.x, p.y + 100);

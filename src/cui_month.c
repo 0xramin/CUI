@@ -342,8 +342,7 @@ static bool cui__mc_drag(cui_ctx *ui, cui__mc_state *st, const cui_interact *r, 
     if (st->drag > count || !movable || gr.w <= 0) { st->drag = -1; st->drag_days = 0; }   /* what was held is gone */
     bool held = r->active && ui->mdown[CUI_MOUSE_LEFT];
     if (st->drag > 0 && (held || r->released)) {
-        /* motion after the release can arrive before the same frame */
-        float x = held ? ui->mx : ui->release_x, y = held ? ui->my : ui->release_y;
+        float x = ui->mx, y = ui->my;   /* on the release too: the pointer waits there for this frame */
         if (fabsf(x - st->press_x) + fabsf(y - st->press_y) > 4) st->drag_moved = true;
         cui__mc_geo g = cui__mc_geom(gr, rows);
         st->drag_days = st->drag_moved ? cui__mc_day_at(&g, start_day, rows, x, y) - st->grab_day : 0;
@@ -454,7 +453,7 @@ cui_month_result cui_month_calendar_ex(cui_ctx *ui, const char *id_str, cui_date
         events = ev;
     }
     if (dropped || (st->drag > 0 && r.released)) {
-        if (held_ev >= 0 && st->drag_days) { res.moved = held_ev; res.moved_days = st->drag_days; }
+        if (held_ev >= 0 && st->drag_days && !ui->release_away) { res.moved = held_ev; res.moved_days = st->drag_days; }
         st->drag = 0; st->drag_days = 0;
         drop1 = drop0 - 1;
     }
