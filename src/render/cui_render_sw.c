@@ -63,6 +63,10 @@ typedef struct cui__sw_item {
     bool is_quad;
 } cui__sw_item;
 
+typedef struct cui__sw_strip {
+    int x0, y0, x1, y1;
+} cui__sw_strip;
+
 typedef struct cui__sw_job {
     const cui_draw_data *dd;
     struct cui_sw_renderer *r;
@@ -72,6 +76,7 @@ typedef struct cui__sw_job {
     int x0, y0, x1, y1;   /* the part this job paints */
     const cui__sw_item *items;
     int item_count;
+    uint32_t clear_col;
 } cui__sw_job;
 
 typedef struct cui__sw_pool_arg {
@@ -97,6 +102,7 @@ typedef struct cui__sw_pool {
     bool shutdown;
 #endif
     cui__sw_job base_job;
+    const cui__sw_strip *strips;
     int strip_h;
     int total_strips;
     cui__sw_pool_arg args[32];
@@ -121,6 +127,8 @@ struct cui_sw_renderer {
     int nchanged; bool changed_overflow;
     cui__sw_item *items;
     int items_cap;
+    cui__sw_strip *strips;
+    int strips_cap;
     uint64_t frame_seq;
     cui__sw_scroll_cache scroll_caches[CUI__MAX_SCROLL_BLITS];
 };
@@ -240,6 +248,7 @@ void cui_sw_destroy(cui_sw_renderer *r) {
     free(r->prev);
     free(r->force);
     free(r->items);
+    free(r->strips);
     for (int i = 0; i < CUI__MAX_SCROLL_BLITS; i++) free(r->scroll_caches[i].buckets);
     free(r);
 }
@@ -683,6 +692,11 @@ static bool cui__raster_quad(const cui__sw_job *job, const cui_vertex *v0, const
 }
 
 static void cui__sw_run(cui__sw_job *job) {
+    int cw = job->x1 - job->x0;
+    if (cw > 0) {
+        for (int y = job->y0; y < job->y1; y++)
+            cui__fill32_fast(job->pixels + (size_t)y * (size_t)job->stride + (size_t)job->x0 * 4, cw, job->clear_col);
+    }
     const cui_draw_data *dd = job->dd;
     if (job->items) {
         int jx0 = job->x0, jy0 = job->y0, jx1 = job->x1, jy1 = job->y1;
@@ -730,7 +744,7 @@ static void cui__sw_run(cui__sw_job *job) {
 }
 
 #if CUI__SW_POOL
-static void cui__sw_run_strips(cui__sw_pool *pool, const cui__sw_job *base, int strip_h, int total_strips) {
+static void cui__sw_run_strips(cui__sw_pool *pool, const cui__sw_job *base, const cui__sw_strip *strips, int strip_h, int total_strips) {
     cui__sw_job job = *base;
     int base_y0 = base->y0, base_y1 = base->y1;
     for (;;) {
@@ -740,6 +754,12 @@ static void cui__sw_run_strips(cui__sw_pool *pool, const cui__sw_job *base, int 
         int idx = __sync_fetch_and_add(&pool->next_strip, 1);
 #endif
         if (idx >= total_strips) break;
+        if (strips) {
+            cui__sw_strip s = strips[idx];
+            job.x0 = s.x0; job.y0 = s.y0; job.x1 = s.x1; job.y1 = s.y1;
+            if (job.x0 < job.x1 && job.y0 < job.y1) cui__sw_run(&job);
+            continue;
+        }
         job.y0 = base_y0 + idx * strip_h;
         job.y1 = CUI_MIN(base_y1, job.y0 + strip_h);
         if (job.y0 < job.y1) cui__sw_run(&job);
@@ -752,9 +772,10 @@ static void cui__sw_pool_worker(cui__sw_pool *pool, int slot) {
         WaitForSingleObject(pool->work_ev[slot], INFINITE);
         if (InterlockedCompareExchange(&pool->shutdown, 0, 0) != 0) break;
         cui__sw_job base = pool->base_job;
+        const cui__sw_strip *strips = pool->strips;
         int strip_h = pool->strip_h;
         int total_strips = pool->total_strips;
-        cui__sw_run_strips(pool, &base, strip_h, total_strips);
+        cui__sw_run_strips(pool, &base, strips, strip_h, total_strips);
         if (InterlockedDecrement(&pool->remaining) == 0) SetEvent(pool->done_ev);
     }
 #else
@@ -766,10 +787,11 @@ static void cui__sw_pool_worker(cui__sw_pool *pool, int slot) {
         if (pool->shutdown) { pthread_mutex_unlock(&pool->lock); break; }
         seen = pool->slot_gen[slot];
         cui__sw_job base = pool->base_job;
+        const cui__sw_strip *strips = pool->strips;
         int strip_h = pool->strip_h;
         int total_strips = pool->total_strips;
         pthread_mutex_unlock(&pool->lock);
-        cui__sw_run_strips(pool, &base, strip_h, total_strips);
+        cui__sw_run_strips(pool, &base, strips, strip_h, total_strips);
         pthread_mutex_lock(&pool->lock);
         if (--pool->remaining == 0) pthread_cond_signal(&pool->done_cv);
         pthread_mutex_unlock(&pool->lock);
@@ -863,21 +885,23 @@ static cui__sw_pool *cui__sw_pool_ensure(cui_sw_renderer *r, int want_workers) {
     return pool;
 }
 
-/* hands the strips of one rectangle to nworkers workers and paints its share on the caller */
-static void cui__sw_pool_paint(cui__sw_pool *pool, const cui__sw_job *base_job, int nworkers, int strip_h, int total_strips) {
+/* hands the strips of one or more disjoint rectangles to nworkers workers and paints its share on the caller */
+static void cui__sw_pool_paint_strips(cui__sw_pool *pool, const cui__sw_job *base_job, int nworkers, const cui__sw_strip *strips, int total_strips) {
 #if defined(_WIN32)
     pool->base_job = *base_job;
-    pool->strip_h = strip_h;
+    pool->strips = strips;
+    pool->strip_h = 0;
     pool->total_strips = total_strips;
     pool->next_strip = 0;
     InterlockedExchange(&pool->remaining, nworkers);
     for (int i = 1; i <= nworkers; i++) SetEvent(pool->work_ev[i]);
-    cui__sw_run_strips(pool, base_job, strip_h, total_strips);
+    cui__sw_run_strips(pool, base_job, strips, 0, total_strips);
     WaitForSingleObject(pool->done_ev, INFINITE);
 #else
     pthread_mutex_lock(&pool->lock);
     pool->base_job = *base_job;
-    pool->strip_h = strip_h;
+    pool->strips = strips;
+    pool->strip_h = 0;
     pool->total_strips = total_strips;
     pool->next_strip = 0;
     for (int i = 1; i <= nworkers; i++) {
@@ -886,7 +910,7 @@ static void cui__sw_pool_paint(cui__sw_pool *pool, const cui__sw_job *base_job, 
     }
     pool->remaining = nworkers;
     pthread_mutex_unlock(&pool->lock);
-    cui__sw_run_strips(pool, base_job, strip_h, total_strips);
+    cui__sw_run_strips(pool, base_job, strips, 0, total_strips);
     pthread_mutex_lock(&pool->lock);
     while (pool->remaining > 0) pthread_cond_wait(&pool->done_cv, &pool->lock);
     pthread_mutex_unlock(&pool->lock);
@@ -895,16 +919,35 @@ static void cui__sw_pool_paint(cui__sw_pool *pool, const cui__sw_job *base_job, 
 #else
 static void cui__sw_pool_destroy(cui_sw_renderer *r) { (void)r; }
 static cui__sw_pool *cui__sw_pool_ensure(cui_sw_renderer *r, int want_workers) { (void)r; (void)want_workers; return NULL; }
-static void cui__sw_pool_paint(cui__sw_pool *pool, const cui__sw_job *base_job, int nworkers, int strip_h, int total_strips) {
+static void cui__sw_pool_paint_strips(cui__sw_pool *pool, const cui__sw_job *base_job, int nworkers, const cui__sw_strip *strips, int total_strips) {
     cui__sw_job job = *base_job;
-    (void)pool; (void)nworkers; (void)strip_h; (void)total_strips;
-    cui__sw_run(&job);
+    (void)pool; (void)nworkers;
+    for (int i = 0; i < total_strips; i++) {
+        job.x0 = strips[i].x0; job.y0 = strips[i].y0; job.x1 = strips[i].x1; job.y1 = strips[i].y1;
+        cui__sw_run(&job);
+    }
 }
 #endif
 
-/* paints one rectangle of the frame, split in bands over persistent threads */
-static void cui__sw_paint_rect(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, int width, int height, int stride, cui_sw_format fmt,
-                               int x0, int y0, int x1, int y1) {
+static CUI__HOT_INLINE int cui__floor_f(float x) { int i = (int)x; return (float)i > x ? i - 1 : i; }
+static CUI__HOT_INLINE int cui__ceil_f(float x) { int i = (int)x; return (float)i < x ? i + 1 : i; }
+
+static bool cui__sw_push_strip(cui_sw_renderer *r, int *count, int x0, int y0, int x1, int y1) {
+    if (*count >= r->strips_cap) {
+        int ncap = r->strips_cap ? r->strips_cap * 2 : 64;
+        cui__sw_strip *ns = realloc(r->strips, (size_t)ncap * sizeof(cui__sw_strip));
+        if (!ns) return false;
+        r->strips = ns;
+        r->strips_cap = ncap;
+    }
+    r->strips[(*count)++] = (cui__sw_strip){ x0, y0, x1, y1 };
+    return true;
+}
+
+/* paints one or more disjoint rectangles of the frame with ONE pre-cull and ONE thread-pool dispatch */
+static void cui__sw_paint_rects(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, int width, int height, int stride, cui_sw_format fmt,
+                                const int rects[][4], int nrects) {
+    if (nrects <= 0) return;
     cui_color cc = dd->clear_color;
     /* The destination is premultiplied, so a translucent clear is too. */
     uint8_t a = cc.a;
@@ -915,36 +958,57 @@ static void cui__sw_paint_rect(cui_sw_renderer *r, const cui_draw_data *dd, void
     if (fmt == CUI_SW_BGRA) { c4[0] = cb; c4[2] = cr; }
     uint32_t col32;
     memcpy(&col32, c4, 4);
-    for (int y = y0; y < y1; y++) {
-        uint8_t *row = (uint8_t *)pixels + (size_t)y * (size_t)stride + (size_t)x0 * 4;
-        cui__fill32_fast(row, x1 - x0, col32);
+
+    int ux0 = width, uy0 = height, ux1 = 0, uy1 = 0;
+    size_t total_area = 0;
+    int total_strips = 0;
+    bool strips_oom = false;
+    for (int ri = 0; ri < nrects; ri++) {
+        int rx0 = rects[ri][0], ry0 = rects[ri][1], rx1 = rects[ri][2], ry1 = rects[ri][3];
+        if (rx1 <= rx0 || ry1 <= ry0) continue;
+        if (rx0 < ux0) ux0 = rx0;
+        if (ry0 < uy0) uy0 = ry0;
+        if (rx1 > ux1) ux1 = rx1;
+        if (ry1 > uy1) uy1 = ry1;
+        int rw = rx1 - rx0, rh = ry1 - ry0;
+        total_area += (size_t)rw * (size_t)rh;
+        if (!strips_oom) {
+            int sh = rh > 48 ? 32 : ((rh >= 32 && (size_t)rw * (size_t)rh >= 32768) ? (rh + 1) / 2 : rh);
+            for (int y = ry0; y < ry1; y += sh) {
+                if (!cui__sw_push_strip(r, &total_strips, rx0, y, rx1, CUI_MIN(ry1, y + sh))) {
+                    strips_oom = true;
+                    break;
+                }
+            }
+        }
     }
-    int h = y1 - y0;
-    size_t area = (size_t)(x1 - x0) * (size_t)h;
+    if (total_area == 0) return;
+
     int threads = r->threads;
-    if (h < 48 || dd->index_count < 120 || area < 65536) {
+    if (strips_oom || dd->index_count < 120 || total_area < 65536 || total_strips <= 1) {
         threads = 1;
     } else {
-        int by_area = (int)((area + 49151) / 65536);
+        int by_area = (int)((total_area + 49151) / 65536);
         if (by_area < 1) by_area = 1;
         if (threads > by_area) threads = by_area;
-        if (threads > h / 24) threads = CUI_MAX(1, h / 24);
+        if (threads > total_strips) threads = total_strips;
     }
-    if (threads <= 1) {
-        cui__sw_job job = { dd, r, pixels, width, height, stride, fmt, x0, y0, x1, y1, NULL, 0 };
+    if (threads <= 1 && nrects == 1) {
+        cui__sw_job job = { dd, r, pixels, width, height, stride, fmt, rects[0][0], rects[0][1], rects[0][2], rects[0][3], NULL, 0, col32 };
         cui__sw_run(&job);
         return;
     }
-    /* Pre-cull primitives intersecting [x0..x1, y0..y1] once so worker bands do not rescan dead geometry */
+    /* Single pre-cull pass across all disjoint dirty rects */
     int item_count = 0;
     bool items_oom = false;
     for (int ci = 0; ci < dd->command_count; ci++) {
         const cui_draw_cmd *cmd = &dd->commands[ci];
-        int cx0 = CUI_MAX(x0, (int)floorf(cmd->clip.x));
-        int cy0 = CUI_MAX(y0, (int)floorf(cmd->clip.y));
-        int cx1 = CUI_MIN(x1, (int)ceilf(cmd->clip.x + cmd->clip.w));
-        int cy1 = CUI_MIN(y1, (int)ceilf(cmd->clip.y + cmd->clip.h));
+        int cx0 = CUI_MAX(ux0, cui__floor_f(cmd->clip.x));
+        int cy0 = CUI_MAX(uy0, cui__floor_f(cmd->clip.y));
+        int cx1 = CUI_MIN(ux1, cui__ceil_f(cmd->clip.x + cmd->clip.w));
+        int cy1 = CUI_MIN(uy1, cui__ceil_f(cmd->clip.y + cmd->clip.h));
         if (cx0 >= cx1 || cy0 >= cy1) continue;
+        float fcx0 = (float)cx0, fcy0 = (float)cy0, fcx1 = (float)cx1, fcy1 = (float)cy1;
         cui_texture tid = cmd->texture ? cmd->texture : dd->font_atlas;
         int slot = (int)tid - 1;
         const cui__sw_tex *tex = (slot >= 0 && slot < r->tex_count && r->tex[slot].used) ? &r->tex[slot] : NULL;
@@ -952,27 +1016,43 @@ static void cui__sw_paint_rect(cui_sw_renderer *r, const cui_draw_data *dd, void
             const uint32_t *ix = dd->indices + cmd->index_offset + k;
             bool is_quad = (k + 5 < cmd->index_count && ix[3] == ix[0] && ix[4] == ix[2] &&
                             ix[1] == ix[0] + 1 && ix[2] == ix[0] + 2 && ix[5] == ix[0] + 3);
-            int px0, py0, px1, py1;
+            float fx0, fy0, fx1, fy1;
             if (is_quad) {
                 const cui_vertex *q = &dd->vertices[ix[0]];
                 if (q[0].y == q[1].y && q[1].x == q[2].x && q[2].y == q[3].y && q[3].x == q[0].x && q[0].x < q[1].x && q[0].y < q[3].y) {
-                    px0 = (int)floorf(q[0].x); py0 = (int)floorf(q[0].y);
-                    px1 = (int)ceilf(q[1].x);  py1 = (int)ceilf(q[3].y);
+                    fx0 = q[0].x; fy0 = q[0].y;
+                    fx1 = q[1].x; fy1 = q[3].y;
                 } else {
-                    float fx0 = CUI_MIN(CUI_MIN(q[0].x, q[1].x), CUI_MIN(q[2].x, q[3].x));
-                    float fx1 = CUI_MAX(CUI_MAX(q[0].x, q[1].x), CUI_MAX(q[2].x, q[3].x));
-                    float fy0 = CUI_MIN(CUI_MIN(q[0].y, q[1].y), CUI_MIN(q[2].y, q[3].y));
-                    float fy1 = CUI_MAX(CUI_MAX(q[0].y, q[1].y), CUI_MAX(q[2].y, q[3].y));
-                    px0 = (int)floorf(fx0); py0 = (int)floorf(fy0);
-                    px1 = (int)ceilf(fx1);  py1 = (int)ceilf(fy1);
+                    fx0 = CUI_MIN(CUI_MIN(q[0].x, q[1].x), CUI_MIN(q[2].x, q[3].x));
+                    fx1 = CUI_MAX(CUI_MAX(q[0].x, q[1].x), CUI_MAX(q[2].x, q[3].x));
+                    fy0 = CUI_MIN(CUI_MIN(q[0].y, q[1].y), CUI_MIN(q[2].y, q[3].y));
+                    fy1 = CUI_MAX(CUI_MAX(q[0].y, q[1].y), CUI_MAX(q[2].y, q[3].y));
                 }
             } else {
                 const cui_vertex *ta = &dd->vertices[ix[0]], *tb = &dd->vertices[ix[1]], *tc = &dd->vertices[ix[2]];
-                float fx0 = CUI_MIN(ta->x, CUI_MIN(tb->x, tc->x)), fx1 = CUI_MAX(ta->x, CUI_MAX(tb->x, tc->x));
-                float fy0 = CUI_MIN(ta->y, CUI_MIN(tb->y, tc->y)), fy1 = CUI_MAX(ta->y, CUI_MAX(tb->y, tc->y));
-                px0 = (int)floorf(fx0); py0 = (int)floorf(fy0);
-                px1 = (int)ceilf(fx1);  py1 = (int)ceilf(fy1);
+                fx0 = CUI_MIN(ta->x, CUI_MIN(tb->x, tc->x)); fx1 = CUI_MAX(ta->x, CUI_MAX(tb->x, tc->x));
+                fy0 = CUI_MIN(ta->y, CUI_MIN(tb->y, tc->y)); fy1 = CUI_MAX(ta->y, CUI_MAX(tb->y, tc->y));
             }
+            if (fx1 <= fcx0 || fx0 >= fcx1 || fy1 <= fcy0 || fy0 >= fcy1) {
+                if (is_quad) k += 3;
+                continue;
+            }
+            bool hit = (nrects == 1);
+            if (!hit) {
+                for (int ri = 0; ri < nrects; ri++) {
+                    if (fx1 > (float)rects[ri][0] && fx0 < (float)rects[ri][2] &&
+                        fy1 > (float)rects[ri][1] && fy0 < (float)rects[ri][3]) {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if (!hit) {
+                if (is_quad) k += 3;
+                continue;
+            }
+            int px0 = cui__floor_f(fx0), py0 = cui__floor_f(fy0);
+            int px1 = cui__ceil_f(fx1),  py1 = cui__ceil_f(fy1);
             if (px1 <= cx0 || px0 >= cx1 || py1 <= cy0 || py0 >= cy1) {
                 if (is_quad) k += 3;
                 continue;
@@ -993,29 +1073,43 @@ static void cui__sw_paint_rect(cui_sw_renderer *r, const cui_draw_data *dd, void
         if (items_oom) break;
     }
     if (items_oom) {
-        cui__sw_job job = { dd, r, pixels, width, height, stride, fmt, x0, y0, x1, y1, NULL, 0 };
-        cui__sw_run(&job);
+        for (int ri = 0; ri < nrects; ri++) {
+            if (rects[ri][2] <= rects[ri][0] || rects[ri][3] <= rects[ri][1]) continue;
+            cui__sw_job job = { dd, r, pixels, width, height, stride, fmt, rects[ri][0], rects[ri][1], rects[ri][2], rects[ri][3], NULL, 0, col32 };
+            cui__sw_run(&job);
+        }
         return;
     }
-    if (item_count == 0) return;
+    if (item_count == 0) {
+        for (int ri = 0; ri < nrects; ri++) {
+            int rx0 = rects[ri][0], ry0 = rects[ri][1], rx1 = rects[ri][2], ry1 = rects[ri][3];
+            if (rx1 <= rx0 || ry1 <= ry0) continue;
+            for (int y = ry0; y < ry1; y++)
+                cui__fill32_fast((uint8_t *)pixels + (size_t)y * (size_t)stride + (size_t)rx0 * 4, rx1 - rx0, col32);
+        }
+        return;
+    }
 
     int max_workers = r->threads > 1 ? r->threads - 1 : 0;
-    cui__sw_pool *pool = cui__sw_pool_ensure(r, max_workers);
-    if (!pool || pool->workers <= 0 || item_count < 16) {
-        cui__sw_job job = { dd, r, pixels, width, height, stride, fmt, x0, y0, x1, y1, r->items, item_count };
-        cui__sw_run(&job);
+    cui__sw_pool *pool = threads > 1 ? cui__sw_pool_ensure(r, max_workers) : NULL;
+    if (threads <= 1 || !pool || pool->workers <= 0 || item_count < 16) {
+        for (int ri = 0; ri < nrects; ri++) {
+            if (rects[ri][2] <= rects[ri][0] || rects[ri][3] <= rects[ri][1]) continue;
+            cui__sw_job job = { dd, r, pixels, width, height, stride, fmt, rects[ri][0], rects[ri][1], rects[ri][2], rects[ri][3], r->items, item_count, col32 };
+            cui__sw_run(&job);
+        }
         return;
     }
-    int strip_h = CUI_MAX(16, CUI_MIN(32, h / (threads * 2)));
-    int total_strips = (h + strip_h - 1) / strip_h;
-    if (threads > total_strips) threads = total_strips;
     if (threads > pool->workers + 1) threads = pool->workers + 1;
-    cui__sw_job base_job = { dd, r, pixels, width, height, stride, fmt, x0, y0, x1, y1, r->items, item_count };
-    if (threads <= 1) {
-        cui__sw_run(&base_job);
-        return;
-    }
-    cui__sw_pool_paint(pool, &base_job, threads - 1, strip_h, total_strips);
+    cui__sw_job base_job = { dd, r, pixels, width, height, stride, fmt, ux0, uy0, ux1, uy1, r->items, item_count, col32 };
+    cui__sw_pool_paint_strips(pool, &base_job, threads - 1, r->strips, total_strips);
+}
+
+/* paints one rectangle of the frame, split in bands over persistent threads */
+static void cui__sw_paint_rect(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, int width, int height, int stride, cui_sw_format fmt,
+                               int x0, int y0, int x1, int y1) {
+    int one[1][4] = { { x0, y0, x1, y1 } };
+    cui__sw_paint_rects(r, dd, pixels, width, height, stride, fmt, one, 1);
 }
 
 static inline uint64_t cui__sw_mix(uint64_t h, uint64_t v) {
@@ -1268,12 +1362,30 @@ static cui__sw_scroll_cache *cui__sw_find_scroll_cache(cui_sw_renderer *r, cui_i
     return NULL;
 }
 
+static void cui__sw_push_pending(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, int width, int height, int stride, cui_sw_format fmt,
+                                 int pending[][4], int *npending, int x0, int y0, int x1, int y1) {
+    if (x1 <= x0 || y1 <= y0) return;
+    bool overlap = (*npending >= 64);
+    for (int i = 0; !overlap && i < *npending; i++) {
+        if (x0 < pending[i][2] && x1 > pending[i][0] && y0 < pending[i][3] && y1 > pending[i][1])
+            overlap = true;
+    }
+    if (overlap) {
+        cui__sw_paint_rects(r, dd, pixels, width, height, stride, fmt, (const int (*)[4])pending, *npending);
+        *npending = 0;
+    }
+    pending[*npending][0] = x0; pending[*npending][1] = y0;
+    pending[*npending][2] = x1; pending[*npending][3] = y1;
+    (*npending)++;
+}
+
 static bool cui__sw_try_scroll_blit(
     cui_sw_renderer *r,
     cui__sw_scroll_cache *sc,
     const cui_draw_data *dd,
     const cui_scroll_blit *sb,
     void *pixels, int width, int height, int stride, cui_sw_format fmt,
+    int pending[][4], int *npending,
     int out_box[4]
 ) {
     int sx0 = CUI_MAX(0, sb->x0), sy0 = CUI_MAX(0, sb->y0);
@@ -1387,7 +1499,7 @@ static bool cui__sw_try_scroll_blit(
             while (bj + 1 < bcount && (dirty[bj + 1] || (bj + 2 < bcount && dirty[bj + 2]))) bj++;
             int ry0 = CUI_MAX(sy0, (int)((int64_t)sy0 + (bmin + bi) * 32 - (int64_t)sb->scroll_y_px - 2));
             int ry1 = CUI_MIN(sy1, (int)((int64_t)sy0 + (bmin + bj + 1) * 32 - (int64_t)sb->scroll_y_px + 2));
-            if (ry1 > ry0) cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, sx0, ry0, sx1, ry1);
+            if (ry1 > ry0) cui__sw_push_pending(r, dd, pixels, width, height, stride, fmt, pending, npending, sx0, ry0, sx1, ry1);
             bi = bj + 1;
         }
 
@@ -1455,6 +1567,8 @@ void cui_sw_render(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, in
         cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, 0, 0, width, height);
         cui__sw_add_damage(r, 0, 0, width, height);
     } else {
+        int pending[64][4];
+        int npending = 0;
         if (!had_tex_change && dd->scroll_blits && dd->scroll_blit_count > 0) {
             int hn = CUI_MIN(dd->scroll_blit_count, CUI__MAX_SCROLL_BLITS);
             bool overlap[CUI__MAX_SCROLL_BLITS] = { false };
@@ -1472,7 +1586,7 @@ void cui_sw_render(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, in
                 if (overlap[s]) continue;
                 const cui_scroll_blit *sb = &dd->scroll_blits[s];
                 cui__sw_scroll_cache *sc = cui__sw_find_scroll_cache(r, sb->id);
-                if (sc && cui__sw_try_scroll_blit(r, sc, dd, sb, pixels, width, height, stride, fmt, blit_boxes[bn]))
+                if (sc && cui__sw_try_scroll_blit(r, sc, dd, sb, pixels, width, height, stride, fmt, pending, &npending, blit_boxes[bn]))
                     bn++;
             }
             for (int i = 0; i < bn; i++) {
@@ -1489,7 +1603,7 @@ void cui_sw_render(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, in
                 };
                 for (int fi = 0; fi < 4; fi++) {
                     if (fringe[fi][2] > fringe[fi][0] && fringe[fi][3] > fringe[fi][1]) {
-                        cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, fringe[fi][0], fringe[fi][1], fringe[fi][2], fringe[fi][3]);
+                        cui__sw_push_pending(r, dd, pixels, width, height, stride, fmt, pending, &npending, fringe[fi][0], fringe[fi][1], fringe[fi][2], fringe[fi][3]);
                         cui__sw_add_damage(r, fringe[fi][0], fringe[fi][1], fringe[fi][2], fringe[fi][3]);
                     }
                 }
@@ -1511,14 +1625,16 @@ void cui_sw_render(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, in
             int a = -1, b = -1;
             if (ty < th) for (int tx = 0; tx < tw; tx++) if (r->tiles[ty * tw + tx] != r->prev[ty * tw + tx] || r->force[ty * tw + tx]) { if (a < 0) a = tx; b = tx; dirty_tiles++; }
             if (a >= 0 && ry0 >= 0 && a <= rx1 && b >= rx0 - 1) { rx0 = CUI_MIN(rx0, a); rx1 = CUI_MAX(rx1, b); ry1 = ty; continue; }
-            if (ry0 >= 0) {   /* paint the rectangle so far */
+            if (ry0 >= 0) {   /* queue the rectangle so far */
                 int x0 = rx0 * CUI__SW_TILE, y0 = ry0 * CUI__SW_TILE, x1 = CUI_MIN(width, (rx1 + 1) * CUI__SW_TILE), y1 = CUI_MIN(height, (ry1 + 1) * CUI__SW_TILE);
-                cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, x0, y0, x1, y1);
+                cui__sw_push_pending(r, dd, pixels, width, height, stride, fmt, pending, &npending, x0, y0, x1, y1);
                 cui__sw_add_damage(r, x0, y0, x1, y1);
                 ry0 = -1;
             }
             if (a >= 0) { rx0 = a; rx1 = b; ry0 = ry1 = ty; }
         }
+        if (npending > 0)
+            cui__sw_paint_rects(r, dd, pixels, width, height, stride, fmt, (const int (*)[4])pending, npending);
         (void)dirty_tiles;
     }
     uint64_t *t = r->prev; r->prev = r->tiles; r->tiles = t;
