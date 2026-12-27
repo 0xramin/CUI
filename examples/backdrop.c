@@ -55,7 +55,8 @@ int main(void) {
         .custom_title_bar = title_bar && !strcmp(title_bar, "1"),
     }, requested, 191);
     if (!app) return 1;
-    bool captions = !strcmp(cui_app_backend(app), "win32") || !strcmp(cui_app_backend(app), "cocoa");   /* can switch */
+    bool win32 = !strcmp(cui_app_backend(app), "win32");
+    bool captions = win32 || !strcmp(cui_app_backend(app), "cocoa");   /* can switch */
     bool caption_unavailable = false;
     float opacity = 191;
     while (cui_app_frame(app)) {
@@ -110,7 +111,7 @@ int main(void) {
                 cui_slider(ui, "Opacity", &opacity, 0, 255, .format = "%.0f");
                 cui_app_set_backdrop_opacity(app, (uint8_t)opacity);
             }
-            if (!custom && (current == CUI_BACKDROP_TRANSLUCENT || current == CUI_BACKDROP_BLUR_ALWAYS))
+            if (win32 && !custom && (current == CUI_BACKDROP_TRANSLUCENT || current == CUI_BACKDROP_BLUR_ALWAYS))
                 cui_secondary(ui, "Alt+F4 closes the window, including when a fallback has no system title bar.");
         }
         if (toggle_theme) {

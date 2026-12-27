@@ -17,6 +17,7 @@
 @property (nonatomic, strong) NSWindow *window;
 @property (nonatomic, strong) CUIView *view;
 @property (nonatomic, strong) NSOpenGLContext *gl;
+@property (nonatomic, strong) NSVisualEffectView *material;   /* under the view, while a backdrop has one */
 @property (nonatomic, assign) cui_app *app;
 @property (nonatomic, assign) cui_cursor cursor;
 /* AppKit keeps the size and place a zoomed window returns to to itself: noted while normal */
@@ -517,6 +518,65 @@ static void cui__mac_menu(void) {
 /* Placements count y down from the top of the main screen, AppKit up from its bottom. */
 static CGFloat cui__mac_main_top(void) { return NSScreen.screens.count ? NSScreen.screens[0].frame.size.height : 0; }
 
+static NSColor *cui__mac_background(cui_app *app) {
+    cui_color bg = app->ui->theme.colors[CUI_TOKEN_BACKGROUND];
+    return [NSColor colorWithSRGBRed:bg.r / 255.0 green:bg.g / 255.0 blue:bg.b / 255.0 alpha:1];
+}
+
+/* The materials and the system's title bar take their colors from the window's appearance: keep it
+ * with the theme, which the app can change at any time. */
+static void cui__mac_backdrop_theme(cui_app *app) {
+    if (@available(macOS 10.14, *)) {
+        NSWindow *w = cui__p(app).window;
+        NSAppearanceName name = cui_get_theme_mode(app->ui) == CUI_THEME_DARK ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua;
+        if (![w.appearance.name isEqualToString:name]) w.appearance = [NSAppearance appearanceNamed:name];
+    }
+}
+
+static NSVisualEffectMaterial cui__mac_material(cui_window_backdrop role) {
+    if (role == CUI_BACKDROP_POPOVER) return NSVisualEffectMaterialPopover;
+    if (@available(macOS 10.14, *)) {
+        if (role == CUI_BACKDROP_WINDOW) return NSVisualEffectMaterialUnderWindowBackground;
+        if (role != CUI_BACKDROP_SIDEBAR) return NSVisualEffectMaterialHUDWindow;   /* there is no plain blur: this one lets the most through */
+    }
+    return NSVisualEffectMaterialSidebar;
+}
+
+static cui_window_backdrop cui__mac_set_backdrop(cui_app *app, cui_window_backdrop role) {
+    @autoreleasepool {
+        CUIPlat *p = cui__p(app);
+        NSWindow *w = p.window;
+        if (app->gpu) return CUI_BACKDROP_NONE;   /* the Metal renderer draws opaque frames */
+        if (p.gl) {
+            GLint alpha = 0, opaque = role == CUI_BACKDROP_NONE;
+            [p.gl.pixelFormat getValues:&alpha forAttribute:NSOpenGLPFAAlphaSize forVirtualScreen:p.gl.currentVirtualScreen];
+            if (alpha < 8) return CUI_BACKDROP_NONE;
+            [p.gl setValues:&opaque forParameter:NSOpenGLContextParameterSurfaceOpacity];
+        }
+        if (role == CUI_BACKDROP_NONE || role == CUI_BACKDROP_TRANSLUCENT) {
+            [p.material removeFromSuperview];
+            p.material = nil;
+        } else {
+            if (!p.material) {
+                p.material = [[NSVisualEffectView alloc] initWithFrame:p.view.frame];
+                p.material.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+                p.material.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+                [w.contentView addSubview:p.material positioned:NSWindowBelow relativeTo:p.view];
+            }
+            p.material.material = cui__mac_material(role);
+            p.material.state = role == CUI_BACKDROP_BLUR_ALWAYS ? NSVisualEffectStateActive : NSVisualEffectStateFollowsWindowActiveState;
+        }
+        w.opaque = role == CUI_BACKDROP_NONE;
+        w.backgroundColor = w.opaque ? cui__mac_background(app) : NSColor.clearColor;
+        if (!w.opaque) w.ignoresMouseEvents = NO;   /* said explicitly, clear pixels take clicks too */
+        /* AppKit shapes the shadow after what is opaque and keeps it when that moves: it would show
+         * through a clear background. */
+        w.hasShadow = role != CUI_BACKDROP_TRANSLUCENT;
+        cui__mac_backdrop_theme(app);
+    }
+    return role;
+}
+
 bool cui__plat_init(cui_app *app) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -543,8 +603,7 @@ bool cui__plat_init(cui_app *app) {
         w.acceptsMouseMovedEvents = YES;
         w.delegate = p;
         if (!NSApp.delegate) NSApp.delegate = p;   /* an app that set its own delegate keeps it */
-        cui_color bg = app->ui->theme.colors[CUI_TOKEN_BACKGROUND];
-        w.backgroundColor = [NSColor colorWithSRGBRed:bg.r / 255.0 green:bg.g / 255.0 blue:bg.b / 255.0 alpha:1];
+        w.backgroundColor = cui__mac_background(app);
         if (@available(macOS 10.14, *)) {
             w.appearance = [NSAppearance appearanceNamed:app->desc.theme == CUI_THEME_DARK ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
         }
@@ -562,8 +621,15 @@ bool cui__plat_init(cui_app *app) {
         if (!placed) [w center];
         CUIView *v = [[CUIView alloc] initWithFrame:frame];
         v.app = app;
+        app->backdrop.apply = cui__mac_set_backdrop;
         v.wantsBestResolutionOpenGLSurface = YES;
-        w.contentView = v;
+        /* A backdrop's material is a view under the app's. The container is there from the start: a view
+         * that moves to another parent loses the mouse button it holds. */
+        NSView *container = [[NSView alloc] initWithFrame:frame];
+        w.contentView = container;
+        v.frame = container.bounds;
+        v.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [container addSubview:v];
         [v registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
         [w makeFirstResponder:v];
         p.window = w;
@@ -642,12 +708,16 @@ void *cui__plat_gl_proc(const char *name) {
 
 void cui__plat_gl_swap(cui_app *app) {
     CUIPlat *p = cui__p(app);
-    [p.gl flushBuffer];
+    @autoreleasepool {
+        if (app->backdrop.active != CUI_BACKDROP_NONE) cui__mac_backdrop_theme(app);
+        [p.gl flushBuffer];
+    }
 }
 
 void cui__plat_present(cui_app *app, const void *bgra, int w, int h, int stride) {
     CUIPlat *p = cui__p(app);
     @autoreleasepool {
+        if (app->backdrop.active != CUI_BACKDROP_NONE) cui__mac_backdrop_theme(app);
         CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         CGContextRef ctx = CGBitmapContextCreate((void *)bgra, (size_t)w, (size_t)h, 8, (size_t)stride, cs,
                                                  kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);

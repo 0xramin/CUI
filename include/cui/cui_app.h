@@ -56,7 +56,9 @@ typedef enum cui_window_state {
  * stay opaque. On Win32, the software composition path keeps the native frame.
  * On the layered fallback, translucency and always-on blur have no system
  * title bar, border or shadow. Set custom_title_bar and draw cui_title_bar
- * for a title bar there. */
+ * for a title bar there. On macOS the materials are the system's vibrancy, which
+ * has no plain blur: both blurs have a tint. A translucent window has no shadow
+ * there, and the Metal renderer stays opaque. */
 typedef enum cui_window_backdrop {
     CUI_BACKDROP_NONE = 0,         /* an opaque window, the default */
     CUI_BACKDROP_TRANSLUCENT = 1,  /* the desktop shows through the background; cui_app_set_backdrop_opacity sets how much */

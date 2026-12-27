@@ -12,6 +12,11 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - `cui_input_scroll_phase` lets a window backend say whether scrolling comes from fingers on a trackpad, from their momentum or from a wheel, and that the system cancelled the swipe; the macOS backend does. An input hook gets it as `CUI_INPUT_SCROLL_PHASE`, with the new field `phase` of `cui_input_event`. See [Input reference](docs/integration.md#input-reference) ([#316](https://github.com/yappologistic/CUI/pull/316)).
 - Pinch to zoom: a pinch on a trackpad zooms the board, the node editor, the graph view, the flame graph, the trace viewer, the timeline editor, the candlestick chart and the image viewer around the pointer. It goes to the innermost of them, also over an area that scrolls. The macOS window sends it; other backends can with `cui_input_pinch`. A canvas of your own takes it with `cui_pinch_region` and `cui_pinch_take`. See [Wheel and pinch input](docs/custom-components.md#wheel-and-pinch-input) ([#310](https://github.com/yappologistic/CUI/issues/310), [#311](https://github.com/yappologistic/CUI/pull/311)).
 - macOS: `custom_title_bar` and `cui_app_set_custom_title_bar` hide the system's title bar, and `cui_title_bar` takes its place beside the system's window buttons. See [Your own title bar](docs/apps.md#your-own-title-bar). A platform layer of your own can tell the bar about such buttons with `system_buttons` in `cui_window_frame` ([#302](https://github.com/yappologistic/CUI/issues/302), [#303](https://github.com/yappologistic/CUI/pull/303)).
+- macOS: window backdrops. `cui_app_create_with_backdrop`, `cui_app_run_with_backdrop` and `cui_app_set_backdrop` show the system's window, sidebar and popover materials, a blur or a translucent background there too. See [Window backgrounds](docs/platform.md#window-backgrounds) ([#318](https://github.com/yappologistic/CUI/issues/318), [#319](https://github.com/yappologistic/CUI/pull/319)).
+
+### Changed
+
+- macOS: the `contentView` of the window that `cui_app_native_window` returns is now a container, and the view CUI draws in is inside it ([#319](https://github.com/yappologistic/CUI/pull/319)).
 
 ### Fixed
 
