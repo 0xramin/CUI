@@ -1627,8 +1627,9 @@ bool cui_color_picker(cui_ctx *ui, const char *id_str, cui_color *value) {
     int i = cui__node_new(ui, id);
     cui_node *n = &ui->nodes[i];
     n->dir = CUI_ROW; n->align = CUI_ALIGN_CENTER; n->gap = 8;
-    n->h = CUI_PX(36); n->pad[1] = CUI__FIELD_PAD; n->pad[3] = 6;
-    n->radius = CUI_CORNERS(CUI__R_CONTROL(ui, 36));
+    float h = cui__control_height(ui, CUI_SIZE_MD);
+    n->h = CUI_PX(h); n->pad[1] = CUI__FIELD_PAD; n->pad[3] = 6;
+    n->radius = CUI_CORNERS(CUI__R_CONTROL(ui, h));
     n->bg = CUI_C(ui, SURFACE);
     n->border = 1;
     n->border_color = cui__control_edge(ui, *hv);
