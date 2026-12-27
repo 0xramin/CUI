@@ -1114,7 +1114,7 @@ bool cui_ruler_slider_ex(cui_ctx *ui, const char *label, float *value, float min
             target = *value;
         }
     }
-    if (r.hovered && !st->dragging && !ui->trackpad.owner) {   /* a row keeps its swipe, wherever the pointer goes */
+    if (r.hovered && cui__scroll_reaches(ui, rid) && !st->dragging && !ui->trackpad.owner) {   /* a row keeps its swipe, wherever the pointer goes */
         /* one axis, where the scroll as a whole goes: the drift along the other must not turn the ruler */
         bool sideways = fabsf(ui->trackpad.way.x) > fabsf(ui->trackpad.way.y);
         float wheel = cui__take_vertical_wheel(ui, rid);

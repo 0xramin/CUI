@@ -1300,7 +1300,7 @@ static void cui__dtf_scroll_strip(cui__dtf *f, cui_scroll_state *ss) {
         }
     }
     if (shown_sel >= 0) st->last_sel = shown_sel + 1;
-    if (ui->scroll_dy != 0 && ui->scroll_dx == 0 && ss->content_w > ss->view_w + 0.5f) {
+    if (ui->scroll_dy != 0 && ui->scroll_dx == 0 && cui__scroll_reaches(ui, f->sid) && ss->content_w > ss->view_w + 0.5f) {
         cui_rect vr = cui__prev_rect(ui, f->sid);
         if (vr.w > 0 && cui__rect_contains(vr, ui->mx, ui->my)) {
             ss->tx -= ui->scroll_dy * 44;

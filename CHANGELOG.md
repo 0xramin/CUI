@@ -39,6 +39,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - One sideways swipe turns one slide of a carousel, the way the fingers go: before, it turned several, the other way than a drag, and scrolling the page over a carousel turned slides too. See [Carousel](docs/components-more.md#carousel) ([#334](https://github.com/yappologistic/CUI/issues/334), [#339](https://github.com/yappologistic/CUI/pull/339)).
 - The arrows of a carousel stay while the pointer is on them, and it no longer moves on by itself then or while the pointer is on something in a slide. See [Carousel](docs/components-more.md#carousel) ([#335](https://github.com/yappologistic/CUI/issues/335), [#340](https://github.com/yappologistic/CUI/pull/340)).
 - A ruler slider moves by the axis a scroll goes along: a swipe on a trackpad no longer moves it by its drift along the other one, nor makes it flicker at a limit. See [Ruler and histogram sliders](docs/components-more.md#ruler-and-histogram-sliders) ([#336](https://github.com/yappologistic/CUI/issues/336), [#341](https://github.com/yappologistic/CUI/pull/341)).
+- A scroll stays with what was under the pointer when it began: an image viewer, a chart or another scroll area that the page brings under the pointer no longer takes the rest of it. See [Input reference](docs/integration.md#input-reference) ([#343](https://github.com/yappologistic/CUI/issues/343), [#345](https://github.com/yappologistic/CUI/pull/345)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 

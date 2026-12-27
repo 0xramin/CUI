@@ -4194,6 +4194,72 @@ static void test_ruler_scroll_axis(void) {
     cui_destroy(ui);
 }
 
+typedef struct { cui_image_view view; float value; bool knob; cui_rect at; } latch_ctx;
+
+/** A page with a control further down that takes the wheel too. */
+static void build_latch(cui_ctx *ui, void *user) {
+    latch_ctx *l = user;
+    cui_scroll(ui, "page", .width = CUI_PX(400), .height = CUI_PX(200)) {
+        cui_box(ui, .width = CUI_PX(10), .height = CUI_PX(l->knob ? 60 : 250)) {}
+        if (l->knob) cui_knob(ui, "knob", &l->value, 0, 100);
+        else cui_image_viewer(ui, "viewer", (cui_texture)0, 1000, 500, &l->view, .height = CUI_PX(300));
+        l->at = cui_last_rect(ui);
+        cui_box(ui, .width = CUI_PX(10), .height = CUI_PX(1000)) {}
+    }
+}
+
+/** The page brings an image viewer under the pointer: it must not take the rest of the scroll. */
+static void test_scroll_latch(void) {
+    printf("scroll: stays with what was under the pointer when it began\n");
+    static const cui_scroll_phase phases[] = { CUI_SCROLL_WHEEL, CUI_SCROLL_FINGERS };
+    for (int i = 0; i < 2; i++) {
+        cui_ctx *ui = new_ctx();
+        latch_ctx l = { 0 };
+        cui_input_mouse_move(ui, 200, 100);
+        run(ui, build_latch, &l, 3);
+        cui_input_scroll_phase(ui, phases[i]);
+        const float start = l.at.y;
+        for (int k = 0; k < 8; k++) { cui_input_scroll(ui, 0, -0.5f); run(ui, build_latch, &l, 3); }
+        run(ui, build_latch, &l, 20);
+        CHECK(l.view.zoom == 0);
+        CHECK_NEAR(l.at.y, start - 8 * 22, 1);
+        if (i) {   /* the momentum too, until the fingers come down again */
+            cui_input_scroll_phase(ui, CUI_SCROLL_MOMENTUM);
+            cui_input_scroll(ui, 0, -0.1f);
+            run(ui, build_latch, &l, 20);
+            CHECK(l.view.zoom == 0);
+            cui_input_scroll_phase(ui, CUI_SCROLL_FINGERS);
+        } else run(ui, build_latch, &l, 40);   /* a wheel ends its scroll with a pause */
+        const float rest = l.at.y;
+        cui_input_scroll(ui, 0, 0.5f);
+        run(ui, build_latch, &l, 1);
+        CHECK(l.view.zoom > 0);
+        CHECK_NEAR(l.at.y, rest, 0.01);
+        cui_destroy(ui);
+    }
+}
+
+/** A click focuses a dial right after the page scrolled: the wheel is for the dial at once. */
+static void test_scroll_latch_click(void) {
+    printf("scroll: a click ends it\n");
+    cui_ctx *ui = new_ctx();
+    latch_ctx l = { .value = 50, .knob = true };
+    run(ui, build_latch, &l, 3);
+    const cui_vec2 at = center(l.at);
+    cui_input_mouse_move(ui, at.x, at.y);
+    cui_input_scroll(ui, 0, -0.1f);
+    run(ui, build_latch, &l, 10);
+    CHECK_NEAR(l.value, 50, 1e-4);
+    click_at(ui, build_latch, &l, at.x, at.y);
+    run(ui, build_latch, &l, 1);
+    const float page = l.at.y;
+    cui_input_scroll(ui, 0, 1);
+    run(ui, build_latch, &l, 1);
+    CHECK(l.value > 50);
+    CHECK_NEAR(l.at.y, page, 0.01);
+    cui_destroy(ui);
+}
+
 typedef struct { bool color; cui_date date; cui_color rgb; cui_id id; } picker_focus_case;
 
 /** Build just one picker so the first Tab selects its trigger. */
@@ -17309,6 +17375,8 @@ int main(void) {
     test_histogram_slider_bins();
     test_ruler_bound();
     test_ruler_scroll_axis();
+    test_scroll_latch();
+    test_scroll_latch_click();
     test_picker_focus_ring();
     test_color_picker_model_update();
     test_picker_focus_keeps_content();

@@ -956,6 +956,43 @@ void cui_set_cursor(cui_ctx *ui, cui_cursor c) {
     if ((int)c >= 0 && c < CUI_CURSOR_COUNT) cui__set_cursor(ui, c);
 }
 
+bool cui__scroll_reaches(cui_ctx *ui, cui_id id) {
+    if (ui->scroll.count > CUI_COUNTOF(ui->scroll.areas)) return true;
+    for (int i = 0; i < ui->scroll.count; i++) if (ui->scroll.areas[i] == id) return true;
+    return false;
+}
+
+/** Tell the events of one scroll from those of the next, and note what is under the pointer when one begins. */
+static void cui__scroll_track(cui_ctx *ui) {
+    /* a click may open a list or focus a dial under the pointer: the wheel is for that now */
+    for (int i = 0; i < 3; i++) if (ui->mpressed[i] || ui->mreleased[i]) ui->scroll.last = -1;
+    if (ui->scroll_dx == 0 && ui->scroll_dy == 0) return;
+    const float dx = ui->mx - ui->scroll.x, dy = ui->my - ui->scroll.y;
+    bool begins = ui->trackpad.phase != CUI_SCROLL_WHEEL && !ui->trackpad.decided;   /* the fingers have just come down */
+    /* momentum stays with what the fingers scrolled, wherever the pointer goes */
+    if (ui->trackpad.phase != CUI_SCROLL_MOMENTUM) begins |= ui->mods != ui->scroll.mods;
+    if (ui->trackpad.phase == CUI_SCROLL_WHEEL) begins |= ui->time - ui->scroll.last > CUI__SCROLL_REST || dx * dx + dy * dy > 64;
+    bool left = false;   /* one of them is still there */
+    cui_id under[CUI_COUNTOF(ui->scroll.areas)];
+    int count = 0;
+    for (int i = ui->prev_hit_count - 1; i >= 0; i--) {
+        const cui_hit *h = &ui->prev_hits[i];
+        if (!cui__rect_contains(h->rect, ui->mx, ui->my)) continue;
+        if (h->flags & CUI__SCROLL_AREAS) {
+            left |= cui__scroll_reaches(ui, h->id);
+            if (count < CUI_COUNTOF(under)) under[count] = h->id;
+            count++;
+        }
+        if (h->flags & CUI_NF_BLOCKER) break;
+    }
+    if (begins || (!left && ui->trackpad.phase != CUI_SCROLL_MOMENTUM)) {
+        memcpy(ui->scroll.areas, under, sizeof under);
+        ui->scroll.count = count;
+    }
+    ui->scroll.last = ui->time;
+    ui->scroll.x = ui->mx; ui->scroll.y = ui->my; ui->scroll.mods = ui->mods;
+}
+
 /* ------------------------------------------------------------------------ */
 /* Interaction                                                              */
 /* ------------------------------------------------------------------------ */
@@ -994,6 +1031,7 @@ static bool cui__scroll_swipes(cui_ctx *ui) {
 static void cui__compute_hot(cui_ctx *ui) {
     ui->hot = 0; ui->hot_layer = 0; ui->scroll_target = 0;
     if (!ui->mouse_inside) return;
+    cui__scroll_track(ui);
     bool found_hot = false, fits = false;
     if (ui->trackpad.owner && ui->scroll_dx != 0) { ui->scroll_target = ui->trackpad.owner; fits = true; }   /* also when the row slid from under the pointer */
     ui->trackpad.claimed = false;
@@ -1014,8 +1052,11 @@ static void cui__compute_hot(cui_ctx *ui) {
     uint32_t wheel = !shift && ui->scroll_dy != 0
         ? (ui->scroll_dy > 0 ? CUI_HIT_WHEEL_UP : CUI_HIT_WHEEL_DOWN) : 0;
     for (int i = ui->prev_hit_count - 1; i >= 0; i--) {
-        cui_hit *h = &ui->prev_hits[i];
+        const cui_hit *h = &ui->prev_hits[i];
         if (!cui__rect_contains(h->rect, ui->mx, ui->my)) continue;
+        cui_hit late = *h;   /* the page brought it here while it scrolls: it does not take the scroll */
+        late.flags &= ~(uint32_t)CUI__SCROLL_AREAS;
+        if ((want_x || want_y) && !cui__scroll_reaches(ui, h->id)) h = &late;
         if (!fits && (h->flags & wheel)) {
             if (want_x) {
                 /* The enclosing scroll view builds first and must see only X. */
