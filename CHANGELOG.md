@@ -22,6 +22,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 
 - macOS: the `contentView` of the window that `cui_app_native_window` returns is now a container, and the view CUI draws in is inside it ([#319](https://github.com/yappologistic/CUI/pull/319)).
 - Wayland, software renderer: animations are drawn when the compositor asks for the next frame, not by a timer, so no frame is drawn that is never shown ([#247](https://github.com/yappologistic/CUI/pull/247)).
+- Wayland and SDL3: emit `cui_input_scroll_phase` from Wayland `axis_source`/`axis_stop` (converting finger/continuous surface units and clearing source each frame), and sync pointer coordinates and `CUI_SCROLL_WHEEL` on SDL3 wheel events.
 
 ### Fixed
 
