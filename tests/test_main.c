@@ -13872,6 +13872,19 @@ static void test_month_drag(void) {
     CHECK(c.moves == 3 && c.clicks == 0);
     click_at(ui, build_mcd, &c, p.x, p.y);
     CHECK(c.moves == 3 && c.clicks == 1);
+    /* Esc gives a drag up: the event is back at once, and the release neither drops nor clicks */
+    mcd_press(ui, &c, p);
+    before = draw_hash(ui);
+    cui_input_mouse_move(ui, p.x, p.y + 100);
+    run(ui, build_mcd, &c, 1);
+    CHECK(draw_hash(ui) != before);
+    key(ui, build_mcd, &c, CUI_KEY_ESCAPE, 0);
+    CHECK(!cui_key_pressed(ui, CUI_KEY_ESCAPE));   /* and does not close what the calendar is in */
+    cui_input_mouse_move(ui, p.x, p.y);
+    run(ui, build_mcd, &c, 1);
+    CHECK(draw_hash(ui) == before);
+    mcd_release(ui, &c);
+    CHECK(c.moves == 3 && c.clicks == 1 && !c.r.day_clicked && c.sel.year == 0);
     /* the events go away while one is held */
     mcd_press(ui, &c, p);
     cui_input_mouse_move(ui, p.x, p.y + 100);

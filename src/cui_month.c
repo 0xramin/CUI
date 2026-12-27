@@ -347,7 +347,10 @@ static bool cui__mc_drag(cui_ctx *ui, cui__mc_state *st, const cui_interact *r, 
         if (fabsf(x - st->press_x) + fabsf(y - st->press_y) > 4) st->drag_moved = true;
         cui__mc_geo g = cui__mc_geom(gr, rows);
         st->drag_days = st->drag_moved ? cui__mc_day_at(&g, start_day, rows, x, y) - st->grab_day : 0;
-        if (held && st->drag_moved) cui__set_cursor(ui, CUI_CURSOR_MOVE);
+        if (held && st->drag_moved) {
+            cui__set_cursor(ui, CUI_CURSOR_MOVE);
+            if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { st->drag = -1; st->drag_days = 0; ui->kpressed[CUI_KEY_ESCAPE] = 0; }
+        }
     }
     if (held) return false;
     if (!r->released) { st->drag = 0; st->drag_days = 0; return false; }   /* let go while the calendar was not built */

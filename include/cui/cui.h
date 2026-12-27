@@ -2892,8 +2892,8 @@ CUI_API int cui_week_calendar_ex(cui_ctx *ui, const char *id, cui_date week_star
  *     if (r.day_activated) new_event_on(day);
  *
  * With .movable an event can be dragged to another day. It follows the pointer
- * while it is held; when it is dropped, r.moved and r.moved_days say what to
- * change, as the events stay yours:
+ * while it is held, and Esc gives the drag up; when it is dropped, r.moved and
+ * r.moved_days say what to change, as the events stay yours:
  *
  *     if (r.moved >= 0) shift_event(r.moved, r.moved_days);
  *
