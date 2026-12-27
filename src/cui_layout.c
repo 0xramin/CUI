@@ -1244,8 +1244,8 @@ static void cui__paint_node(cui_ctx *ui, int i, cui_rect clip, const cui__frame 
         n->text = text;
     }
     bool clips = (n->flags & (CUI_NF_CLIP | CUI_NF_SCROLL_X | CUI_NF_SCROLL_Y)) != 0;
-    bool is_vscroll = (n->flags & CUI_NF_SCROLL_Y) != 0 && !xf && ui->dl.xform_depth == 1;
-    int scroll_cmd_first = is_vscroll ? cui__draw_split(ui) : 0;
+    bool is_scroll = (n->flags & (CUI_NF_SCROLL_X | CUI_NF_SCROLL_Y)) != 0 && !xf && ui->dl.xform_depth == 1;
+    int scroll_cmd_first = is_scroll ? cui__draw_split(ui) : 0;
     cui_rect child_clip = clip;
     cui__frame own = { r, n->radius, frame };
     if (clips) {
@@ -1271,7 +1271,7 @@ static void cui__paint_node(cui_ctx *ui, int i, cui_rect clip, const cui__frame 
             if (ui->nodes[c].flags & CUI_NF_OVERLAY) cui__paint_node(ui, c, child_clip, frame);
     if (clips) cui_pop_clip(ui);
     n = &ui->nodes[i];
-    if (is_vscroll) {
+    if (is_scroll) {
         int scroll_cmd_last = ui->dl.cmd_count;
         while (scroll_cmd_last > scroll_cmd_first && ui->dl.cmd[scroll_cmd_last - 1].index_count == 0)
             scroll_cmd_last--;
@@ -1280,16 +1280,29 @@ static void cui__paint_node(cui_ctx *ui, int i, cui_rect clip, const cui__frame 
         bool whole_scale = fabsf(sc - roundf(sc)) < 0.001f && roundf(sc) >= 1.0f;
         float cur_sy_f = n->scroll_y * sc;
         float prev_sy_f = st->prev_scroll_y * sc;
-        if (whole_scale && st->has_prev && st->fade.a == 0 && fabsf(n->scroll_x - st->prev_scroll_x) < 0.01f &&
+        float cur_sx_f = n->scroll_x * sc;
+        float prev_sx_f = st->prev_scroll_x * sc;
+        if (whole_scale && st->has_prev &&
             fabsf(n->rect.x - st->prev_rect.x) < 0.1f && fabsf(n->rect.y - st->prev_rect.y) < 0.1f &&
             fabsf(n->rect.w - st->prev_rect.w) < 0.1f && fabsf(n->rect.h - st->prev_rect.h) < 0.1f &&
             scroll_cmd_last > scroll_cmd_first &&
-            isfinite(cur_sy_f) && isfinite(prev_sy_f) && fabsf(cur_sy_f) < 1e7f && fabsf(prev_sy_f) < 1e7f) {
+            isfinite(cur_sy_f) && isfinite(prev_sy_f) && fabsf(cur_sy_f) < 1e7f && fabsf(prev_sy_f) < 1e7f &&
+            isfinite(cur_sx_f) && isfinite(prev_sx_f) && fabsf(cur_sx_f) < 1e7f && fabsf(prev_sx_f) < 1e7f) {
             int cur_sy_px = (int)lroundf(cur_sy_f);
             int prev_sy_px = (int)lroundf(prev_sy_f);
             int dy_px = cur_sy_px - prev_sy_px;
-            if (dy_px != 0 && fabsf(cur_sy_f - (float)cur_sy_px) < 0.02f &&
+            int cur_sx_px = (int)lroundf(cur_sx_f);
+            int prev_sx_px = (int)lroundf(prev_sx_f);
+            int dx_px = cur_sx_px - prev_sx_px;
+            int vis_sx_px = n->rtl ? -cur_sx_px : cur_sx_px;
+            int vis_dx_px = n->rtl ? -dx_px : dx_px;
+            bool pure_y = dy_px != 0 && dx_px == 0;
+            bool pure_x = dx_px != 0 && dy_px == 0;
+            if ((pure_y || pure_x) &&
+                fabsf(cur_sy_f - (float)cur_sy_px) < 0.02f &&
                 fabsf(prev_sy_f - (float)prev_sy_px) < 0.02f &&
+                fabsf(cur_sx_f - (float)cur_sx_px) < 0.02f &&
+                fabsf(prev_sx_f - (float)prev_sx_px) < 0.02f &&
                 ui->dl.scroll_blit_count < CUI__MAX_SCROLL_BLITS) {
                 cui_rect vr = cui__rect_intersect(n->rect, clip);
                 int sx0 = (int)ceilf(vr.x * sc);
@@ -1302,10 +1315,32 @@ static void cui__paint_node(cui_ctx *ui, int i, cui_rect clip, const cui__frame 
                 if ((n->flags & CUI_NF_SCROLL_X) && st->content_w > st->view_w + 0.5f) {
                     sy1 -= (int)ceilf(CUI__SCROLLBAR_ZONE * sc);
                 }
+                if (st->fade.a > 0) {
+                    float max_y = st->content_h - n->rect.h;
+                    if (max_y > 0.5f) {
+                        int fh_px = (int)ceilf(CUI_MIN(36.0f, n->rect.h * 0.2f) * sc) + 1;
+                        if (st->y > 0.0f || st->prev_scroll_y > 0.0f) sy0 += fh_px;
+                        if (st->y < max_y || st->prev_scroll_y < max_y) sy1 -= fh_px;
+                    }
+                    float max_x = st->content_w - n->rect.w;
+                    if ((n->flags & CUI_NF_SCROLL_X) && max_x > 0.5f) {
+                        int fw_px = (int)ceilf(CUI_MIN(36.0f, n->rect.w * 0.15f) * sc) + 1;
+                        bool left_fade = n->rtl ? (st->x < max_x || st->prev_scroll_x < max_x) : (st->x > 0.0f || st->prev_scroll_x > 0.0f);
+                        bool right_fade = n->rtl ? (st->x > 0.0f || st->prev_scroll_x > 0.0f) : (st->x < max_x || st->prev_scroll_x < max_x);
+                        if (left_fade) sx0 += fw_px;
+                        if (right_fade) sx1 -= fw_px;
+                    }
+                }
+                int vw_px = sx1 - sx0;
                 int vh_px = sy1 - sy0;
-                if (sx1 - sx0 > 32 && vh_px > 64 && dy_px > -(vh_px - 32) && dy_px < vh_px - 32) {
+                bool fits = pure_y
+                    ? (vw_px > 32 && vh_px > 64 && dy_px > -(vh_px - 32) && dy_px < vh_px - 32)
+                    : (vh_px > 32 && vw_px > 64 && vis_dx_px > -(vw_px - 32) && vis_dx_px < vw_px - 32);
+                if (fits) {
                     ui->dl.scroll_blits[ui->dl.scroll_blit_count++] = (cui_scroll_blit){
-                        n->id, sx0, sy0, sx1, sy1, dy_px, cur_sy_px, scroll_cmd_first, scroll_cmd_last
+                        n->id, sx0, sy0, sx1, sy1,
+                        pure_y ? dy_px : 0, cur_sy_px, scroll_cmd_first, scroll_cmd_last,
+                        pure_x ? vis_dx_px : 0, vis_sx_px
                     };
                     (void)cui__draw_split(ui);
                 }
@@ -1315,7 +1350,7 @@ static void cui__paint_node(cui_ctx *ui, int i, cui_rect clip, const cui__frame 
         st->prev_scroll_y = n->scroll_y;
         st->prev_rect = n->rect;
         st->has_prev = true;
-    } else if (n->flags & CUI_NF_SCROLL_Y) {
+    } else if (n->flags & (CUI_NF_SCROLL_X | CUI_NF_SCROLL_Y)) {
         cui_scroll_state *st = cui_state(ui, n->id, sizeof *st);
         st->has_prev = false;
     }

@@ -19207,7 +19207,6 @@ static void test_sw_scroll_blit(void) {
         unsigned char *B = malloc((size_t)W * H * 4);
         CHECK(A && B);
         for (int kind = 0; kind <= 6; kind++) {
-            if (kind == 5 && si > 0) continue;
             inc_a = cui_sw_create(); inc_b = cui_sw_create();
             cui_sw_set_threads(inc_a, 1);
             cui_sw_set_threads(inc_b, 1);
@@ -19260,13 +19259,125 @@ static void test_sw_scroll_blit(void) {
             CHECK(mismatches == 0);
             CHECK(!trailing_empty);
             if (kind == 0) CHECK(consec_hints > 0);
-            if (kind <= 2) CHECK(moved > 0);
-            if (kind == 4 || kind == 5) CHECK(any_hints == 0);
+            if (kind <= 2 || kind == 5) CHECK(moved > 0);
+            if (kind == 4) CHECK(any_hints == 0);
             cui_destroy(ui);
             cui_sw_destroy(inc_a); cui_sw_destroy(inc_b);
         }
         free(A); free(B);
     }
+}
+
+typedef struct { cui_rect recorded; bool painted; } sb_coord_probe;
+static void sb_coord_paint(cui_ctx *ui, cui_rect rect, void *u) {
+    (void)ui;
+    sb_coord_probe *p = *(sb_coord_probe **)u;
+    p->recorded = rect;
+    p->painted = true;
+}
+
+static void test_sw_scroll_blit_horiz_and_coords(void) {
+    printf("software renderer: horizontal/RTL/fade scroll-blit parity and scrolled window coordinates\n");
+    static const float scales[] = { 1.0f, 2.0f };
+    static const unsigned char marker[4] = { 1, 2, 3, 4 };
+    int W_log = 400, H_log = 220;
+    for (int si = 0; si < 2; si++) {
+        float sc = scales[si];
+        int W = (int)(W_log * sc), H = (int)(H_log * sc);
+        unsigned char *A = malloc((size_t)W * H * 4);
+        unsigned char *B = malloc((size_t)W * H * 4);
+        CHECK(A && B);
+        for (int cfg = 0; cfg < 4; cfg++) {
+            bool rtl = (cfg & 1) != 0;
+            bool fade = (cfg & 2) != 0;
+            inc_a = cui_sw_create(); inc_b = cui_sw_create();
+            cui_sw_set_threads(inc_a, 1);
+            cui_sw_set_threads(inc_b, 1);
+            cui_sw_set_incremental(inc_a, true);
+            cui_renderer_iface r = { NULL, inc_create, inc_update, inc_destroy };
+            cui_ctx *ui = cui_create(&(cui_ctx_desc){ .renderer = r, .theme = CUI_THEME_LIGHT, .direction = rtl ? CUI_DIRECTION_RTL : CUI_DIRECTION_LTR });
+            cui_set_viewport(ui, (float)W_log, (float)H_log, sc);
+            cui_input_mouse_move(ui, 200.0f, 110.0f);
+            int mismatches = 0, moved = 0, prev_hinted = 0, consec_hints = 0;
+            for (int f = 0; f < 48; f++) {
+                if (f >= 4 && (f % 12) < 4)
+                    cui_input_scroll(ui, -1.5f, 0);
+                cui_begin_frame(ui, 1.0f / 60.0f);
+                cui_column(ui, .pad = 8, .gap = 8, .bg = CUI_COLOR_BACKGROUND, .width = CUI_FILL, .height = CUI_FILL) {
+                    cui_scroll(ui, .id = "hlist", .pad = 6, .gap = 4, .width = CUI_FILL, .height = CUI_FILL, .horizontal = true, .fade_edges = fade) {
+                        cui_row(ui, .gap = 8) {
+                            for (int i = 0; i < 30; i++) {
+                                char buf[32];
+                                snprintf(buf, sizeof buf, "Col %d item", i);
+                                cui_box(ui, .width = CUI_PX(80), .height = CUI_PX(120), .pad = 6, .bg = i % 2 ? CUI_COLOR_ACCENT : CUI_COLOR_SURFACE) {
+                                    cui_label(ui, buf);
+                                }
+                            }
+                        }
+                    }
+                }
+                cui_end_frame(ui);
+                const cui_draw_data *dd = cui_get_draw_data(ui);
+                int hinted = (dd->scroll_blit_count > 0 && dd->scroll_blits[0].dx_px != 0) ? 1 : 0;
+                if (hinted && prev_hinted) consec_hints++;
+                prev_hinted = hinted;
+                size_t mark = 0;
+                bool marked = false;
+                if (hinted) {
+                    const cui_scroll_blit *sb = &dd->scroll_blits[0];
+                    int mx = (sb->x0 + sb->x1) / 2, my = (sb->y0 + sb->y1) / 2, from = mx + sb->dx_px;
+                    if (from >= sb->x0 && from < sb->x1) {
+                        mark = ((size_t)my * W + mx) * 4;
+                        memcpy(A + ((size_t)my * W + from) * 4, marker, 4);
+                        marked = true;
+                    }
+                }
+                cui_sw_render(inc_a, dd, A, W, H, W * 4, CUI_SW_RGBA);
+                cui_sw_render(inc_b, dd, B, W, H, W * 4, CUI_SW_RGBA);
+                if (marked && memcmp(A + mark, marker, 4) == 0) { moved++; memcpy(A + mark, B + mark, 4); }
+                if (memcmp(A, B, (size_t)W * H * 4) != 0) mismatches++;
+            }
+            CHECK(mismatches == 0);
+            CHECK(consec_hints > 0);
+            CHECK(moved > 0);
+            cui_destroy(ui);
+            cui_sw_destroy(inc_a); cui_sw_destroy(inc_b);
+        }
+        free(A); free(B);
+    }
+
+    /* Scrolled window-coordinate integrity: custom paint node & hit test stay in window space */
+    cui_ctx *ui = cui_create(&(cui_ctx_desc){ .renderer = cui_sw_iface(g_sw), .theme = CUI_THEME_LIGHT });
+    cui_set_viewport(ui, 400, 300, 1.0f);
+    sb_coord_probe probe = { { 0 }, false };
+    sb_coord_probe *pptr = &probe;
+    cui_canvas_result cres = { 0 };
+    for (int f = 0; f < 3; f++) {
+        cui_begin_frame(ui, 1.0f / 60.0f);
+        cui_scroll(ui, .id = "coord_s", .width = CUI_PX(300), .height = CUI_PX(200)) {
+            cui_box(ui, .height = CUI_PX(120), .width = CUI_FILL) {}
+            cres = cui_canvas(ui, "probe_box", CUI_PX(200), CUI_PX(60), sb_coord_paint, &pptr, sizeof pptr);
+            cui_box(ui, .height = CUI_PX(400), .width = CUI_FILL) {}
+        }
+        cui_end_frame(ui);
+    }
+    CHECK(probe.painted && fabsf(probe.recorded.y - 120.0f) < 0.5f);
+    cui_scroll_to(ui, "coord_s", 100.0f);
+    for (int f = 0; f < 40; f++) {
+        cui_begin_frame(ui, 1.0f / 60.0f);
+        cui_scroll(ui, .id = "coord_s", .width = CUI_PX(300), .height = CUI_PX(200)) {
+            cui_box(ui, .height = CUI_PX(120), .width = CUI_FILL) {}
+            cres = cui_canvas(ui, "probe_box", CUI_PX(200), CUI_PX(60), sb_coord_paint, &pptr, sizeof pptr);
+            cui_box(ui, .height = CUI_PX(400), .width = CUI_FILL) {}
+        }
+        cui_end_frame(ui);
+        if (f == 30) cui_input_mouse_move(ui, 50.0f, 50.0f);
+    }
+    CHECK(fabsf(probe.recorded.y - 20.0f) < 0.5f);
+    CHECK(fabsf(cres.rect.y - 20.0f) < 0.5f);
+    CHECK(cres.hovered);
+    CHECK(fabsf(cres.mouse.x - 50.0f) < 0.5f && fabsf(cres.mouse.y - 30.0f) < 0.5f);
+    cui_destroy(ui);
 }
 
 /* ---- software renderer: empty textures and updates that hang over an edge ---- */
@@ -20083,6 +20194,7 @@ int main(void) {
     test_atlas_wide_glyph();
     test_sw_incremental();
     test_sw_scroll_blit();
+    test_sw_scroll_blit_horiz_and_coords();
     test_sw_texture_edges();
     test_emoji_release();
     test_planning();

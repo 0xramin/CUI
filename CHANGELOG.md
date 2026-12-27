@@ -22,6 +22,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 
 - macOS: the `contentView` of the window that `cui_app_native_window` returns is now a container, and the view CUI draws in is inside it ([#319](https://github.com/yappologistic/CUI/pull/319)).
 - Wayland, software renderer: animations are drawn when the compositor asks for the next frame, not by a timer, so no frame is drawn that is never shown ([#247](https://github.com/yappologistic/CUI/pull/247)).
+- Software renderer and layout: extend `cui_scroll_blit` with horizontal (LTR/RTL) and `fade_edges` scroll-blit hints while keeping scroll offsets in layout coordinates, add bucket-local sub-clip hashing and per-primitive texture-change invalidation.
 
 ### Fixed
 

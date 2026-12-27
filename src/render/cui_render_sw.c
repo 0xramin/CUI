@@ -48,6 +48,8 @@ typedef struct cui__sw_scroll_cache {
     uint64_t last_frame;
     int x0, y0, x1, y1;
     int scroll_y_px;
+    int scroll_x_px;
+    bool horizontal;
     int64_t bmin;
     int bcount;
     uint64_t bg_hash;
@@ -1193,7 +1195,7 @@ static bool cui__sw_cmd_range_overlaps_empty(const cui_draw_data *dd, int first,
 
 /* Verify that commands strictly before cmd_first paint only uniform opaque/clear background
  * across (sx0..sx1, sy0..sy1), trimming rounded-card corners safely when possible. */
-static bool cui__sw_clip_uniform_bg(const cui_draw_data *dd, int cmd_first, int *sx0, int *sy0, int *sx1, int *sy1, uint64_t *out_bg_hash) {
+static bool cui__sw_clip_uniform_bg(const cui_draw_data *dd, int cmd_first, int *sx0, int *sy0, int *sx1, int *sy1, bool horizontal, uint64_t *out_bg_hash) {
     uint64_t bh = cui__sw_hash_bytes(&dd->clear_color, sizeof dd->clear_color, 1469598103934665603ull);
     for (int ci = 0; ci < cmd_first; ci++) {
         const cui_draw_cmd *cmd = &dd->commands[ci];
@@ -1234,11 +1236,19 @@ static bool cui__sw_clip_uniform_bg(const cui_draw_data *dd, int cmd_first, int 
                             (bx <= q[0].hw - inset && by <= q[0].hh - inset - rmax);
                 if (!deep) {
                     if (bx <= q[0].hw - inset && by <= q[0].hh - inset) {
-                        int flat_y0 = (int)ceilf(qcy - (q[0].hh - inset - rmax));
-                        int flat_y1 = (int)floorf(qcy + (q[0].hh - inset - rmax));
-                        if (*sy0 < flat_y0) *sy0 = flat_y0;
-                        if (*sy1 > flat_y1) *sy1 = flat_y1;
-                        if (*sy1 - *sy0 <= 64) return false;
+                        if (horizontal) {
+                            int flat_x0 = (int)ceilf(qcx - (q[0].hw - inset - rmax));
+                            int flat_x1 = (int)floorf(qcx + (q[0].hw - inset - rmax));
+                            if (*sx0 < flat_x0) *sx0 = flat_x0;
+                            if (*sx1 > flat_x1) *sx1 = flat_x1;
+                            if (*sx1 - *sx0 <= 64) return false;
+                        } else {
+                            int flat_y0 = (int)ceilf(qcy - (q[0].hh - inset - rmax));
+                            int flat_y1 = (int)floorf(qcy + (q[0].hh - inset - rmax));
+                            if (*sy0 < flat_y0) *sy0 = flat_y0;
+                            if (*sy1 > flat_y1) *sy1 = flat_y1;
+                            if (*sy1 - *sy0 <= 64) return false;
+                        }
                     } else {
                         return false;
                     }
@@ -1268,6 +1278,9 @@ static cui__sw_scroll_cache *cui__sw_find_scroll_cache(cui_sw_renderer *r, cui_i
     return NULL;
 }
 
+static CUI__HOT_INLINE int64_t cui__sw_llround(double d) { return (int64_t)(d >= 0.0 ? d + 0.5 : d - 0.5); }
+static CUI__HOT_INLINE int64_t cui__sw_floor_i64(double d) { int64_t i = (int64_t)d; return (double)i > d ? i - 1 : i; }
+
 static bool cui__sw_try_scroll_blit(
     cui_sw_renderer *r,
     cui__sw_scroll_cache *sc,
@@ -1276,22 +1289,30 @@ static bool cui__sw_try_scroll_blit(
     void *pixels, int width, int height, int stride, cui_sw_format fmt,
     int out_box[4]
 ) {
+    bool horiz = sb->dx_px != 0 && sb->dy_px == 0;
+    bool vert = sb->dy_px != 0 && sb->dx_px == 0;
+    if (!horiz && !vert) { sc->valid = false; return false; }
+
     int sx0 = CUI_MAX(0, sb->x0), sy0 = CUI_MAX(0, sb->y0);
     int sx1 = CUI_MIN(width, sb->x1), sy1 = CUI_MIN(height, sb->y1);
     int vw = sx1 - sx0, vh = sy1 - sy0;
-    if (vw <= 32 || vh <= 64 || sb->dy_px <= -(vh - 32) || sb->dy_px >= (vh - 32)) { sc->valid = false; return false; }
+    bool fits = horiz ? (vh > 32 && vw > 64 && sb->dx_px > -(vw - 32) && sb->dx_px < (vw - 32))
+                      : (vw > 32 && vh > 64 && sb->dy_px > -(vh - 32) && sb->dy_px < (vh - 32));
+    if (!fits) { sc->valid = false; return false; }
     if (sb->cmd_first < 0 || sb->cmd_last > dd->command_count || sb->cmd_first >= sb->cmd_last) { sc->valid = false; return false; }
     uint64_t bg_hash = 0;
-    if (!cui__sw_clip_uniform_bg(dd, sb->cmd_first, &sx0, &sy0, &sx1, &sy1, &bg_hash)) { sc->valid = false; return false; }
+    if (!cui__sw_clip_uniform_bg(dd, sb->cmd_first, &sx0, &sy0, &sx1, &sy1, horiz, &bg_hash)) { sc->valid = false; return false; }
     vw = sx1 - sx0;
     vh = sy1 - sy0;
-    if (vw <= 32 || vh <= 64 || sb->dy_px <= -(vh - 32) || sb->dy_px >= (vh - 32)) { sc->valid = false; return false; }
+    fits = horiz ? (vh > 32 && vw > 64 && sb->dx_px > -(vw - 32) && sb->dx_px < (vw - 32))
+                 : (vw > 32 && vh > 64 && sb->dy_px > -(vh - 32) && sb->dy_px < (vh - 32));
+    if (!fits) { sc->valid = false; return false; }
     if (!cui__sw_cmd_range_overlaps_empty(dd, sb->cmd_last, dd->command_count, sx0, sy0, sx1, sy1)) { sc->valid = false; return false; }
 
-    int64_t sy0_s = (int64_t)sb->scroll_y_px;
-    int64_t sy1_s = sy0_s + (int64_t)vh - 1;
-    int64_t bmin = (sy0_s - (sy0_s < 0 ? 31 : 0)) / 32;
-    int64_t bmax = (sy1_s - (sy1_s < 0 ? 31 : 0)) / 32;
+    int64_t s0_s = horiz ? (int64_t)sb->scroll_x_px : (int64_t)sb->scroll_y_px;
+    int64_t s1_s = s0_s + (int64_t)(horiz ? vw : vh) - 1;
+    int64_t bmin = (s0_s - (s0_s < 0 ? 31 : 0)) / 32;
+    int64_t bmax = (s1_s - (s1_s < 0 ? 31 : 0)) / 32;
     int64_t bcount64 = bmax - bmin + 1;
     if (bcount64 <= 0 || bcount64 > 256) { sc->valid = false; return false; }
     int bcount = (int)bcount64;
@@ -1301,18 +1322,39 @@ static bool cui__sw_try_scroll_blit(
     for (int i = 0; i < bcount; i++) cur_buckets[i] = bseed;
 
     static const uint32_t seq_ix[3] = { 0, 1, 2 };
-    double dy_shift = (double)sb->scroll_y_px;
+    double shift = horiz ? (double)sb->scroll_x_px : (double)sb->scroll_y_px;
     for (int ci = sb->cmd_first; ci < sb->cmd_last; ci++) {
         const cui_draw_cmd *cmd = &dd->commands[ci];
         float clx0 = CUI_MAX((float)sx0, cmd->clip.x), cly0 = CUI_MAX((float)sy0, cmd->clip.y);
         float clx1 = CUI_MIN((float)sx1, cmd->clip.x + cmd->clip.w), cly1 = CUI_MIN((float)sy1, cmd->clip.y + cmd->clip.h);
         if (clx1 <= clx0 || cly1 <= cly0) continue;
         cui_texture tid = cmd->texture ? cmd->texture : dd->font_atlas;
-        uint64_t cmask = (cmd->clip.y > (float)sy0 ? 1ull : 0ull) | (cmd->clip.y + cmd->clip.h < (float)sy1 ? 2ull : 0ull);
-        double ky0 = (cmask & 1ull) ? (double)llround(((double)cly0 - (double)sy0 + dy_shift) * 65536.0) : 0.0;
-        double ky1 = (cmask & 2ull) ? (double)llround(((double)cly1 - (double)sy0 + dy_shift) * 65536.0) : 0.0;
-        double ckey[4] = { (double)clx0, (double)clx1, ky0, ky1 };
-        uint64_t ch = cui__sw_hash_bytes(ckey, sizeof ckey, ((uint64_t)tid * 0xFF51AFD7ED558CCDull) ^ cmask);
+        int tcx0 = 0, tcy0 = 0, tcx1 = 0, tcy1 = 0;
+        float tw_px = 1.0f, th_px = 1.0f;
+        bool tex_changed = false;
+        for (int tk = 0; tk < r->nchanged; tk++) {
+            if (r->changed[tk].t == tid) {
+                int slot = (int)tid - 1;
+                if (slot >= 0 && slot < r->tex_count && r->tex[slot].used) { tw_px = (float)r->tex[slot].w; th_px = (float)r->tex[slot].h; }
+                tcx0 = r->changed[tk].x0; tcy0 = r->changed[tk].y0; tcx1 = r->changed[tk].x1; tcy1 = r->changed[tk].y1;
+                tex_changed = true;
+                break;
+            }
+        }
+        double ckey[2];
+        double c0, c1;
+        if (horiz) {
+            ckey[0] = (double)cly0; ckey[1] = (double)cly1;
+            c0 = (double)clx0 - (double)sx0 + shift;
+            c1 = (double)clx1 - (double)sx0 + shift;
+        } else {
+            ckey[0] = (double)clx0; ckey[1] = (double)clx1;
+            c0 = (double)cly0 - (double)sy0 + shift;
+            c1 = (double)cly1 - (double)sy0 + shift;
+        }
+        uint64_t hk0 = (uint64_t)cui__sw_llround(c0 * 65536.0);
+        uint64_t hk1 = (uint64_t)cui__sw_llround(c1 * 65536.0);
+        uint64_t ch = cui__sw_hash_bytes(ckey, sizeof ckey, (uint64_t)tid * 0xFF51AFD7ED558CCDull);
         for (uint32_t k = 0; k + 2 < cmd->index_count; k += 3) {
             const uint32_t *ix = dd->indices + cmd->index_offset + k;
             bool is_quad = cui__sw_prim_is_quad(cmd, k, ix);
@@ -1325,75 +1367,146 @@ static bool cui__sw_try_scroll_blit(
                 cui_vertex pv[4];
                 int vc = is_quad ? 4 : 3;
                 uint64_t ph = ch;
+                if (tex_changed) {
+                    float u0 = v0->u, u1 = v0->u, v0t = v0->v, v1t = v0->v;
+                    for (int vi = 1; vi < vc; vi++) {
+                        const cui_vertex *vv = is_quad ? &v0[vi] : &dd->vertices[ix[vi]];
+                        if (vv->u < u0) u0 = vv->u;
+                        if (vv->u > u1) u1 = vv->u;
+                        if (vv->v < v0t) v0t = vv->v;
+                        if (vv->v > v1t) v1t = vv->v;
+                    }
+                    if (u1 * tw_px >= (float)tcx0 - 1.0f && u0 * tw_px <= (float)tcx1 + 1.0f &&
+                        v1t * th_px >= (float)tcy0 - 1.0f && v0t * th_px <= (float)tcy1 + 1.0f) {
+                        ph = cui__sw_mix(ph, r->frame_seq ^ 0xA5A5A5A5A5A5A5A5ull);
+                    }
+                }
                 for (int vi = 0; vi < vc; vi++) {
                     pv[vi] = is_quad ? v0[vi] : dd->vertices[ix[vi]];
-                    ph = cui__sw_mix(ph, (uint64_t)llround(((double)pv[vi].y + dy_shift) * 65536.0));
-                    pv[vi].y = 0.0f;
+                    if (horiz) {
+                        ph = cui__sw_mix(ph, (uint64_t)cui__sw_llround(((double)pv[vi].x + shift) * 65536.0));
+                        pv[vi].x = 0.0f;
+                    } else {
+                        ph = cui__sw_mix(ph, (uint64_t)cui__sw_llround(((double)pv[vi].y + shift) * 65536.0));
+                        pv[vi].y = 0.0f;
+                    }
+                    if ((int)(pv[vi].mode + 0.5f) == CUI_SHADE_DITHER && pv[vi].hw >= 1e5f && pv[vi].hh >= 1e5f) {
+                        pv[vi].lx = 0.0f; pv[vi].ly = 0.0f;
+                    }
                 }
                 uint64_t h = cui__sw_hash_prim(pv, seq_ix, is_quad, ph);
-                int64_t qb0 = (int64_t)floor(((double)vy0 - (double)sy0 + dy_shift - 1.0) / 32.0);
-                int64_t qb1 = (int64_t)floor(((double)vy1 - (double)sy0 + dy_shift + 1.0) / 32.0);
+                int64_t qb0 = horiz ? cui__sw_floor_i64(((double)vx0 - (double)sx0 + shift - 1.0) / 32.0)
+                                    : cui__sw_floor_i64(((double)vy0 - (double)sy0 + shift - 1.0) / 32.0);
+                int64_t qb1 = horiz ? cui__sw_floor_i64(((double)vx1 - (double)sx0 + shift + 1.0) / 32.0)
+                                    : cui__sw_floor_i64(((double)vy1 - (double)sy0 + shift + 1.0) / 32.0);
                 if (qb0 < bmin) qb0 = bmin;
                 if (qb1 > bmax) qb1 = bmax;
-                for (int64_t b = qb0; b <= qb1; b++)
-                    cur_buckets[(int)(b - bmin)] = cui__sw_mix(cur_buckets[(int)(b - bmin)], h);
+                for (int64_t b = qb0; b <= qb1; b++) {
+                    double b0 = (double)(b * 32);
+                    double b1 = b0 + 32.0;
+                    uint64_t bh = h;
+                    if (c0 > b0 - 1.0) bh = cui__sw_mix(bh, hk0 ^ 0xC1100001ull);
+                    if (c1 < b1 + 1.0) bh = cui__sw_mix(bh, hk1 ^ 0xC1100002ull);
+                    cur_buckets[(int)(b - bmin)] = cui__sw_mix(cur_buckets[(int)(b - bmin)], bh);
+                }
             }
             if (is_quad) k += 3;
         }
     }
 
     bool can_blit = sc->valid &&
-                    sb->dy_px != 0 &&
+                    sc->horizontal == horiz &&
                     sc->id == sb->id &&
                     sc->last_frame == r->frame_seq - 1 &&
-                    (int64_t)sc->scroll_y_px == (int64_t)sb->scroll_y_px - (int64_t)sb->dy_px &&
                     sc->bg_hash == bg_hash &&
-                    sc->x0 == sx0 && sc->y0 == sy0 && sc->x1 == sx1 && sc->y1 == sy1;
+                    sc->x0 == sx0 && sc->y0 == sy0 && sc->x1 == sx1 && sc->y1 == sy1 &&
+                    (horiz
+                        ? ((int64_t)sc->scroll_y_px == (int64_t)sb->scroll_y_px &&
+                           (int64_t)sc->scroll_x_px == (int64_t)sb->scroll_x_px - (int64_t)sb->dx_px)
+                        : ((int64_t)sc->scroll_x_px == (int64_t)sb->scroll_x_px &&
+                           (int64_t)sc->scroll_y_px == (int64_t)sb->scroll_y_px - (int64_t)sb->dy_px));
     bool blitted = false;
     if (can_blit) {
-        int dy = sb->dy_px;
-        size_t row_bytes = (size_t)vw * 4;
-        if (dy > 0) {
-            for (int y = sy0; y < sy1 - dy; y++) {
-                uint8_t *dst = (uint8_t *)pixels + (size_t)y * (size_t)stride + (size_t)sx0 * 4;
-                const uint8_t *src = (const uint8_t *)pixels + (size_t)(y + dy) * (size_t)stride + (size_t)sx0 * 4;
-                memmove(dst, src, row_bytes);
-            }
-        } else {
-            int ady = -dy;
-            for (int y = sy1 - 1; y >= sy0 + ady; y--) {
-                uint8_t *dst = (uint8_t *)pixels + (size_t)y * (size_t)stride + (size_t)sx0 * 4;
-                const uint8_t *src = (const uint8_t *)pixels + (size_t)(y - ady) * (size_t)stride + (size_t)sx0 * 4;
-                memmove(dst, src, row_bytes);
-            }
-        }
-
         uint8_t dirty[256];
         memset(dirty, 0, (size_t)bcount);
-        for (int bi = 0; bi < bcount; bi++) {
-            int64_t b = bmin + bi;
-            int64_t bs0 = (int64_t)sy0 + b * 32 - (int64_t)sb->scroll_y_px;
-            int64_t bs1 = bs0 + 32;
-            bool in_prev = (dy > 0)
-                ? (b >= sc->bmin && b < sc->bmin + (int64_t)sc->bcount - 1)
-                : (b >= sc->bmin + 1 && b < sc->bmin + (int64_t)sc->bcount);
-            bool exposed = (dy > 0) ? (bs1 > (int64_t)sy1 - dy - 2) : (bs0 < (int64_t)sy0 - dy + 2);
-            if (exposed || !in_prev || cur_buckets[bi] != sc->buckets[(int)(b - sc->bmin)]) dirty[bi] = 1;
+        int dirty_count = 0;
+        if (horiz) {
+            int dx = sb->dx_px;
+            for (int bi = 0; bi < bcount; bi++) {
+                int64_t b = bmin + bi;
+                int64_t bs0 = (int64_t)sx0 + b * 32 - (int64_t)sb->scroll_x_px;
+                int64_t bs1 = bs0 + 32;
+                bool in_prev = (dx > 0)
+                    ? (b >= sc->bmin && b < sc->bmin + (int64_t)sc->bcount - 1)
+                    : (b >= sc->bmin + 1 && b < sc->bmin + (int64_t)sc->bcount);
+                bool exposed = (dx > 0) ? (bs1 > (int64_t)sx1 - dx - 2) : (bs0 < (int64_t)sx0 - dx + 2);
+                if (exposed || !in_prev || cur_buckets[bi] != sc->buckets[(int)(b - sc->bmin)]) { dirty[bi] = 1; dirty_count++; }
+            }
+            if (dirty_count * 2 <= bcount) {
+                int adx = dx > 0 ? dx : -dx;
+                size_t copy_bytes = (size_t)(vw - adx) * 4;
+                for (int y = sy0; y < sy1; y++) {
+                    uint8_t *row = (uint8_t *)pixels + (size_t)y * (size_t)stride + (size_t)sx0 * 4;
+                    if (dx > 0) memmove(row, row + (size_t)dx * 4, copy_bytes);
+                    else memmove(row + (size_t)adx * 4, row, copy_bytes);
+                }
+                int bi = 0;
+                while (bi < bcount) {
+                    if (!dirty[bi]) { bi++; continue; }
+                    int bj = bi;
+                    while (bj + 1 < bcount && (dirty[bj + 1] || (bj + 2 < bcount && dirty[bj + 2]))) bj++;
+                    int rx0 = CUI_MAX(sx0, (int)((int64_t)sx0 + (bmin + bi) * 32 - (int64_t)sb->scroll_x_px - 2));
+                    int rx1 = CUI_MIN(sx1, (int)((int64_t)sx0 + (bmin + bj + 1) * 32 - (int64_t)sb->scroll_x_px + 2));
+                    if (rx1 > rx0) cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, rx0, sy0, rx1, sy1);
+                    bi = bj + 1;
+                }
+                out_box[0] = sx0; out_box[1] = sy0; out_box[2] = sx1; out_box[3] = sy1;
+                cui__sw_add_damage(r, sx0, sy0, sx1, sy1);
+                blitted = true;
+            }
+        } else {
+            int dy = sb->dy_px;
+            for (int bi = 0; bi < bcount; bi++) {
+                int64_t b = bmin + bi;
+                int64_t bs0 = (int64_t)sy0 + b * 32 - (int64_t)sb->scroll_y_px;
+                int64_t bs1 = bs0 + 32;
+                bool in_prev = (dy > 0)
+                    ? (b >= sc->bmin && b < sc->bmin + (int64_t)sc->bcount - 1)
+                    : (b >= sc->bmin + 1 && b < sc->bmin + (int64_t)sc->bcount);
+                bool exposed = (dy > 0) ? (bs1 > (int64_t)sy1 - dy - 2) : (bs0 < (int64_t)sy0 - dy + 2);
+                if (exposed || !in_prev || cur_buckets[bi] != sc->buckets[(int)(b - sc->bmin)]) { dirty[bi] = 1; dirty_count++; }
+            }
+            if (dirty_count * 2 <= bcount) {
+                size_t row_bytes = (size_t)vw * 4;
+                if (dy > 0) {
+                    for (int y = sy0; y < sy1 - dy; y++) {
+                        uint8_t *dst = (uint8_t *)pixels + (size_t)y * (size_t)stride + (size_t)sx0 * 4;
+                        const uint8_t *src = (const uint8_t *)pixels + (size_t)(y + dy) * (size_t)stride + (size_t)sx0 * 4;
+                        memmove(dst, src, row_bytes);
+                    }
+                } else {
+                    int ady = -dy;
+                    for (int y = sy1 - 1; y >= sy0 + ady; y--) {
+                        uint8_t *dst = (uint8_t *)pixels + (size_t)y * (size_t)stride + (size_t)sx0 * 4;
+                        const uint8_t *src = (const uint8_t *)pixels + (size_t)(y - ady) * (size_t)stride + (size_t)sx0 * 4;
+                        memmove(dst, src, row_bytes);
+                    }
+                }
+                int bi = 0;
+                while (bi < bcount) {
+                    if (!dirty[bi]) { bi++; continue; }
+                    int bj = bi;
+                    while (bj + 1 < bcount && (dirty[bj + 1] || (bj + 2 < bcount && dirty[bj + 2]))) bj++;
+                    int ry0 = CUI_MAX(sy0, (int)((int64_t)sy0 + (bmin + bi) * 32 - (int64_t)sb->scroll_y_px - 2));
+                    int ry1 = CUI_MIN(sy1, (int)((int64_t)sy0 + (bmin + bj + 1) * 32 - (int64_t)sb->scroll_y_px + 2));
+                    if (ry1 > ry0) cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, sx0, ry0, sx1, ry1);
+                    bi = bj + 1;
+                }
+                out_box[0] = sx0; out_box[1] = sy0; out_box[2] = sx1; out_box[3] = sy1;
+                cui__sw_add_damage(r, sx0, sy0, sx1, sy1);
+                blitted = true;
+            }
         }
-        int bi = 0;
-        while (bi < bcount) {
-            if (!dirty[bi]) { bi++; continue; }
-            int bj = bi;
-            while (bj + 1 < bcount && (dirty[bj + 1] || (bj + 2 < bcount && dirty[bj + 2]))) bj++;
-            int ry0 = CUI_MAX(sy0, (int)((int64_t)sy0 + (bmin + bi) * 32 - (int64_t)sb->scroll_y_px - 2));
-            int ry1 = CUI_MIN(sy1, (int)((int64_t)sy0 + (bmin + bj + 1) * 32 - (int64_t)sb->scroll_y_px + 2));
-            if (ry1 > ry0) cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, sx0, ry0, sx1, ry1);
-            bi = bj + 1;
-        }
-
-        out_box[0] = sx0; out_box[1] = sy0; out_box[2] = sx1; out_box[3] = sy1;
-        cui__sw_add_damage(r, sx0, sy0, sx1, sy1);
-        blitted = true;
     }
 
     if (bcount > sc->cap) {
@@ -1403,10 +1516,12 @@ static bool cui__sw_try_scroll_blit(
         sc->cap = bcount;
     }
     sc->valid = true;
+    sc->horizontal = horiz;
     sc->id = sb->id;
     sc->last_frame = r->frame_seq;
     sc->x0 = sx0; sc->y0 = sy0; sc->x1 = sx1; sc->y1 = sy1;
     sc->scroll_y_px = sb->scroll_y_px;
+    sc->scroll_x_px = sb->scroll_x_px;
     sc->bmin = bmin; sc->bcount = bcount;
     sc->bg_hash = bg_hash;
     memcpy(sc->buckets, cur_buckets, (size_t)bcount * sizeof(uint64_t));
@@ -1446,16 +1561,16 @@ void cui_sw_render(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, in
     r->frame_seq++;
     cui__sw_tile_hashes(r, dd, r->tiles, r->force, width, height, tw, th);
     bool full = pixels != r->last_px || width != r->last_w || height != r->last_h || stride != r->last_stride || fmt != r->last_fmt || r->changed_overflow;
-    bool had_tex_change = r->nchanged > 0 || r->changed_overflow;
+    bool tex_overflow = r->changed_overflow;
     r->last_px = pixels; r->last_w = width; r->last_h = height; r->last_stride = stride; r->last_fmt = fmt;
-    r->nchanged = 0; r->changed_overflow = false;
     r->damage[0] = width; r->damage[1] = height; r->damage[2] = 0; r->damage[3] = 0;
     if (full) {
+        r->nchanged = 0; r->changed_overflow = false;
         for (int i = 0; i < CUI__MAX_SCROLL_BLITS; i++) r->scroll_caches[i].valid = false;
         cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, 0, 0, width, height);
         cui__sw_add_damage(r, 0, 0, width, height);
     } else {
-        if (!had_tex_change && dd->scroll_blits && dd->scroll_blit_count > 0) {
+        if (!tex_overflow && dd->scroll_blits && dd->scroll_blit_count > 0) {
             int hn = CUI_MIN(dd->scroll_blit_count, CUI__MAX_SCROLL_BLITS);
             bool overlap[CUI__MAX_SCROLL_BLITS] = { false };
             for (int a = 0; a < hn; a++) {
@@ -1501,23 +1616,57 @@ void cui_sw_render(cui_sw_renderer *r, const cui_draw_data *dd, void *pixels, in
                 }
             }
         }
+        r->nchanged = 0; r->changed_overflow = false;
         /* Caches not refreshed on this exact render stay expired for future frames. */
         for (int i = 0; i < CUI__MAX_SCROLL_BLITS; i++) {
             if (r->scroll_caches[i].last_frame != r->frame_seq) r->scroll_caches[i].valid = false;
         }
-        /* one span of changed tiles per tile row; rows with overlapping spans are joined */
+        /* contiguous dirty tile runs per row; single-run rows join vertically, multi-run rows never bridge clean tiles */
         int rx0 = 0, rx1 = 0, ry0 = -1, ry1 = 0, dirty_tiles = 0;
         for (int ty = 0; ty <= th; ty++) {
-            int a = -1, b = -1;
-            if (ty < th) for (int tx = 0; tx < tw; tx++) if (r->tiles[ty * tw + tx] != r->prev[ty * tw + tx] || r->force[ty * tw + tx]) { if (a < 0) a = tx; b = tx; dirty_tiles++; }
-            if (a >= 0 && ry0 >= 0 && a <= rx1 && b >= rx0 - 1) { rx0 = CUI_MIN(rx0, a); rx1 = CUI_MAX(rx1, b); ry1 = ty; continue; }
-            if (ry0 >= 0) {   /* paint the rectangle so far */
+            int runs = 0, fa = -1, fb = -1;
+            if (ty < th) {
+                int tx = 0;
+                while (tx < tw) {
+                    while (tx < tw && r->tiles[ty * tw + tx] == r->prev[ty * tw + tx] && !r->force[ty * tw + tx]) tx++;
+                    if (tx >= tw) break;
+                    int a = tx;
+                    while (tx < tw && (r->tiles[ty * tw + tx] != r->prev[ty * tw + tx] || r->force[ty * tw + tx])) { dirty_tiles++; tx++; }
+                    int b = tx - 1;
+                    if (runs == 0) { fa = a; fb = b; }
+                    else {
+                        if (runs == 1) {
+                            if (ry0 >= 0) {
+                                int x0 = rx0 * CUI__SW_TILE, y0 = ry0 * CUI__SW_TILE, x1 = CUI_MIN(width, (rx1 + 1) * CUI__SW_TILE), y1 = CUI_MIN(height, (ry1 + 1) * CUI__SW_TILE);
+                                cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, x0, y0, x1, y1);
+                                cui__sw_add_damage(r, x0, y0, x1, y1);
+                                ry0 = -1;
+                            }
+                            int x0 = fa * CUI__SW_TILE, y0 = ty * CUI__SW_TILE, x1 = CUI_MIN(width, (fb + 1) * CUI__SW_TILE), y1 = CUI_MIN(height, (ty + 1) * CUI__SW_TILE);
+                            cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, x0, y0, x1, y1);
+                            cui__sw_add_damage(r, x0, y0, x1, y1);
+                        }
+                        int x0 = a * CUI__SW_TILE, y0 = ty * CUI__SW_TILE, x1 = CUI_MIN(width, (b + 1) * CUI__SW_TILE), y1 = CUI_MIN(height, (ty + 1) * CUI__SW_TILE);
+                        cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, x0, y0, x1, y1);
+                        cui__sw_add_damage(r, x0, y0, x1, y1);
+                    }
+                    runs++;
+                }
+            }
+            if (runs == 1) {
+                if (ry0 >= 0 && fa <= rx1 && fb >= rx0 - 1) { rx0 = CUI_MIN(rx0, fa); rx1 = CUI_MAX(rx1, fb); ry1 = ty; continue; }
+                if (ry0 >= 0) {
+                    int x0 = rx0 * CUI__SW_TILE, y0 = ry0 * CUI__SW_TILE, x1 = CUI_MIN(width, (rx1 + 1) * CUI__SW_TILE), y1 = CUI_MIN(height, (ry1 + 1) * CUI__SW_TILE);
+                    cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, x0, y0, x1, y1);
+                    cui__sw_add_damage(r, x0, y0, x1, y1);
+                }
+                rx0 = fa; rx1 = fb; ry0 = ry1 = ty;
+            } else if (ry0 >= 0) {
                 int x0 = rx0 * CUI__SW_TILE, y0 = ry0 * CUI__SW_TILE, x1 = CUI_MIN(width, (rx1 + 1) * CUI__SW_TILE), y1 = CUI_MIN(height, (ry1 + 1) * CUI__SW_TILE);
                 cui__sw_paint_rect(r, dd, pixels, width, height, stride, fmt, x0, y0, x1, y1);
                 cui__sw_add_damage(r, x0, y0, x1, y1);
                 ry0 = -1;
             }
-            if (a >= 0) { rx0 = a; rx1 = b; ry0 = ry1 = ty; }
         }
         (void)dirty_tiles;
     }

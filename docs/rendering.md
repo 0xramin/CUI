@@ -17,6 +17,8 @@ typedef struct cui_scroll_blit {
     int dy_px;                /* new_scroll_y - old_scroll_y in framebuffer pixels (positive shifts content up) */
     int scroll_y_px;          /* current vertical scroll offset in framebuffer pixels */
     int cmd_first, cmd_last;  /* half-open [cmd_first, cmd_last) range in commands */
+    int dx_px;                /* visual horizontal shift in framebuffer pixels (positive shifts content left) */
+    int scroll_x_px;          /* current visual horizontal scroll offset in framebuffer pixels */
 } cui_scroll_blit;
 
 typedef struct cui_draw_data {
@@ -33,9 +35,9 @@ typedef struct cui_draw_data {
 
 Draw commands in order. Each command changes at most the scissor and the texture, so a typical frame is a handful of draw calls.
 
-`scroll_blits` holds optional candidate hints describing vertical scroll areas that moved by whole pixels since the previous frame, valid until the next `cui_begin_frame`. Any renderer may ignore them and draw `commands` normally; an incremental renderer (such as CUI's software renderer, which honors up to 4 non-overlapping hints) must validate a hint before shifting pixels. All coordinates are framebuffer pixels (`[x0, x1)` × `[y0, y1)`), `dy_px` is `new - old` (positive when scrolling down, moving content upward), `scroll_y_px` is the current vertical scroll offset in pixels, and `[cmd_first, cmd_last)` is a half-open range into `commands` (`cmd_last` is one past the last command).
+`scroll_blits` holds optional candidate hints describing vertical or horizontal scroll areas that moved by whole pixels since the previous frame, valid until the next `cui_begin_frame`. Any renderer may ignore them and draw `commands` normally; an incremental renderer (such as CUI's software renderer, which honors up to 4 non-overlapping hints) must validate a hint before shifting pixels. All coordinates are framebuffer pixels (`[x0, x1)` × `[y0, y1)`), `dy_px` is `new - old` (positive when scrolling down, moving content upward), `dx_px` is the visual horizontal shift (positive when moving content left, accounting for RTL), `scroll_y_px` and `scroll_x_px` are the current scroll offsets in pixels, and `[cmd_first, cmd_last)` is a half-open range into `commands` (`cmd_last` is one past the last command).
 
-CUI adds a hint only for a vertical scroll area outside any transform and without `fade_edges`, at a whole display scale (1, 2, 3...), when it moved by a whole number of pixels and its rectangle stayed where it was. The software renderer then shifts the rows it drew last frame and paints only the rows that came into view or changed, when the area sits on a plain background and nothing drawn after it covers it; otherwise it repaints as usual. The result is the same pixels as a full repaint.
+CUI adds a hint for a vertical or horizontal scroll area outside any transform at a whole display scale (1, 2, 3...), when it moved by a whole number of pixels along a single axis and its rectangle stayed where it was. For `fade_edges` scroll areas, the hint rectangle is inset past any active fade strip so the shifted region stays clean. Scroll offsets remain in layout coordinates, so custom painters and hit-testing continue to see window coordinates. The software renderer shifts the pixels it drew last frame and paints only the strips that came into view or changed (invalidating only primitives whose sampled texture region changed and keeping bucket-local sub-clip hashes), when the area sits on a plain background and nothing drawn after it covers it; otherwise it repaints as usual. The result is the same pixels as a full repaint.
 
 ## Vertex format (64 bytes)
 
