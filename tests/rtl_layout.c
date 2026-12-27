@@ -443,6 +443,19 @@ static void text_padding(cui_sw_renderer *sw) {
         CHECK(fabsf((ink_l[1] - one[1].x) - (ink_l[0] - one[0].x) - (rtl ? 20 : 40)) < 0.6f, "a text node loses its padding");
         CHECK(fabsf((one[1].x + one[1].w - ink_r[1]) - (one[0].x + one[0].w - ink_r[0]) - (rtl ? 40 : 20)) < 0.6f, "a text node loses its padding");
     }
+    /* on a baseline the padding above the text counts */
+    cui_ctx *ui = context(sw, CUI_DIRECTION_LTR, NULL);
+    cui_begin_frame(ui, 1.0f / 60);
+    cui_row(ui, .align = CUI_ALIGN_BASELINE) {
+        for (int k = 0; k < 2; k++) {
+            int t = cui__text_node(ui, "one line", -1, CUI_FONT_BODY, 14, CUI_C(ui, FOREGROUND), false);
+            ui->nodes[t].pad[0] = 10.0f * (float)k;
+            ui->nodes[t].id = 0x7E170u + (cui_id)k;
+        }
+    }
+    cui_end_frame(ui);
+    CHECK(fabsf(cui_get_rect(ui, 0x7E170u).y - cui_get_rect(ui, 0x7E171u).y - 10) < 0.01f, "a baseline misses the padding of a text node");
+    cui_destroy(ui);
     printf("text padding passed: one line and wrapped, both directions\n");
 }
 

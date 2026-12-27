@@ -384,7 +384,7 @@ static float cui__asked_height(const cui_node *n) {
 static float cui__find_baseline(cui_ctx *ui, int i) {
     cui_node *n = &ui->nodes[i];
     if (n->baseline > 0) return n->baseline;
-    if (n->flags & CUI_NF_TEXT) return n->font == CUI_FONT_ICONS ? -1 : cui__text_baseline(ui, n->font, n->font_size, cui__text_line_px(n));
+    if (n->flags & CUI_NF_TEXT) return n->font == CUI_FONT_ICONS ? -1 : n->pad[0] + cui__text_baseline(ui, n->font, n->font_size, cui__text_line_px(n));
     /* only the first line of a wrapped row and the first row of a grid count */
     int count = n->dir == CUI_GRID ? CUI_MIN(cui__grid_cols(n), n->child_count)
               : cui__multiline(ui, n) ? cui__line_count(ui, n->first) : n->child_count;
