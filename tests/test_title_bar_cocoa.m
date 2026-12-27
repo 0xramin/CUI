@@ -49,9 +49,14 @@ static void frames(cui_app *app, int n) {
     while (n--) { cui_request_redraw(cui_app_ui(app)); if (!cui_app_frame(app)) return; frame(cui_app_ui(app)); }
 }
 
+/* the view CUI draws in: the content view, or the one above the others in it */
+static NSView *view_of(NSWindow *w) {
+    NSView *v = w.contentView;
+    return v.subviews.count ? v.subviews.lastObject : v;
+}
 static NSRect button_rect(NSWindow *w, NSWindowButton k) {
     NSView *b = [w standardWindowButton:k];
-    return [w.contentView convertRect:b.bounds fromView:b];
+    return [view_of(w) convertRect:b.bounds fromView:b];
 }
 static bool buttons_placed(NSWindow *w) {
     CGFloat x = 13;
@@ -72,20 +77,20 @@ static NSView *hit(NSWindow *w, float x, float y) {
     return [w.contentView.superview hitTest:NSMakePoint(x, w.frame.size.height - y)];
 }
 static NSEvent *mouse(NSWindow *w, NSEventType type, float x, float y, int clicks) {
-    return [NSEvent mouseEventWithType:type location:[w.contentView convertPoint:NSMakePoint(x, y) toView:nil] modifierFlags:0
+    return [NSEvent mouseEventWithType:type location:[view_of(w) convertPoint:NSMakePoint(x, y) toView:nil] modifierFlags:0
                              timestamp:0 windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:clicks pressure:1];
 }
 /* Events arrive between frames, so each step ends the open one first. */
 static void click(cui_app *app, float x, float y, int clicks) {
     NSWindow *w = (__bridge NSWindow *)cui_app_native_window(app);
     cui_end_frame(cui_app_ui(app));
-    [w.contentView mouseMoved:mouse(w, NSEventTypeMouseMoved, x, y, 0)];
+    [view_of(w) mouseMoved:mouse(w, NSEventTypeMouseMoved, x, y, 0)];
     frames(app, 2);
     cui_end_frame(cui_app_ui(app));
-    [w.contentView mouseDown:mouse(w, NSEventTypeLeftMouseDown, x, y, clicks)];
+    [view_of(w) mouseDown:mouse(w, NSEventTypeLeftMouseDown, x, y, clicks)];
     frames(app, 2);
     cui_end_frame(cui_app_ui(app));
-    [w.contentView mouseUp:mouse(w, NSEventTypeLeftMouseUp, x, y, clicks)];
+    [view_of(w) mouseUp:mouse(w, NSEventTypeLeftMouseUp, x, y, clicks)];
     frames(app, 2);
 }
 
@@ -107,7 +112,7 @@ static void test_custom(void) {
     frames(app, 2);
     CHECK(cui_get_rect(ui, g.side_title).x == after_buttons(w));
 
-    CHECK(w.contentView.frame.size.width == 640 && w.contentView.frame.size.height == 400);
+    CHECK(view_of(w).frame.size.width == 640 && view_of(w).frame.size.height == 400);
     CHECK(w.frame.size.height == 400);
     CHECK(buttons_placed(w));
     CHECK([w.title isEqualToString:@"Title bar test"]);
@@ -118,7 +123,7 @@ static void test_custom(void) {
     [w layoutIfNeeded];
     CHECK(buttons_placed(w));
     cui_app_set_size(app, 700, 420);
-    CHECK(w.contentView.frame.size.height == 420);
+    CHECK(view_of(w).frame.size.height == 420);
     [w displayIfNeeded];
     [w layoutIfNeeded];
     CHECK(buttons_placed(w));
@@ -126,9 +131,9 @@ static void test_custom(void) {
 
     /* the pointer reaches the system's buttons there, and the content elsewhere */
     for (NSWindowButton k = NSWindowCloseButton; k <= NSWindowZoomButton; k++)
-        CHECK(hit(w, (float)NSMidX(button_rect(w, k)), 20) == [w standardWindowButton:k]);
-    CHECK(hit(w, 120, 20) == w.contentView && hit(w, 300, 10) == w.contentView && hit(w, 300, 38) == w.contentView);
-    CHECK(!w.contentView.mouseDownCanMoveWindow);
+        CHECK([hit(w, (float)NSMidX(button_rect(w, k)), 20) isDescendantOf:[w standardWindowButton:k]]);
+    CHECK(hit(w, 120, 20) == view_of(w) && hit(w, 300, 10) == view_of(w) && hit(w, 300, 38) == view_of(w));
+    CHECK(!view_of(w).mouseDownCanMoveWindow);
 
     /* the bar's empty space moves the window, its controls do not */
     click(app, 300, 20, 1);
@@ -168,7 +173,7 @@ static void test_custom(void) {
     /* the system's title bar and back, on the same window */
     NSRect outer = w.frame;
     CHECK(cui_app_set_custom_title_bar(app, false) && !cui_app_custom_title_bar(app));
-    CHECK(NSEqualRects(w.frame, outer) && w.contentView.frame.size.height == 420 - system_bar());
+    CHECK(NSEqualRects(w.frame, outer) && view_of(w).frame.size.height == 420 - system_bar());
     CHECK(NSMaxY(button_rect(w, NSWindowCloseButton)) <= 0 && !buttons_placed(w));   /* above the content again */
     CHECK(!w.titlebarAppearsTransparent && w.titleVisibility == NSWindowTitleVisible);
     frames(app, 3);
@@ -176,7 +181,7 @@ static void test_custom(void) {
     click(app, 300, 20, 1);
     CHECK(g_drags == 2);
     CHECK(cui_app_set_custom_title_bar(app, true) && cui_app_custom_title_bar(app));
-    CHECK(NSEqualRects(w.frame, outer) && w.contentView.frame.size.height == 420 && buttons_placed(w));
+    CHECK(NSEqualRects(w.frame, outer) && view_of(w).frame.size.height == 420 && buttons_placed(w));
     frames(app, 3);
     CHECK(cui_get_rect(ui, g.side_title).x == after_buttons(w));
 
