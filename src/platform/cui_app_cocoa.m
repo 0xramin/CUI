@@ -523,16 +523,6 @@ static NSColor *cui__mac_background(cui_app *app) {
     return [NSColor colorWithSRGBRed:bg.r / 255.0 green:bg.g / 255.0 blue:bg.b / 255.0 alpha:1];
 }
 
-/* The materials and the system's title bar take their colors from the window's appearance: keep it
- * with the theme, which the app can change at any time. */
-static void cui__mac_backdrop_theme(cui_app *app) {
-    if (@available(macOS 10.14, *)) {
-        NSWindow *w = cui__p(app).window;
-        NSAppearanceName name = cui_get_theme_mode(app->ui) == CUI_THEME_DARK ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua;
-        if (![w.appearance.name isEqualToString:name]) w.appearance = [NSAppearance appearanceNamed:name];
-    }
-}
-
 static NSVisualEffectMaterial cui__mac_material(cui_window_backdrop role) {
     if (role == CUI_BACKDROP_POPOVER) return NSVisualEffectMaterialPopover;
     if (@available(macOS 10.14, *)) {
@@ -572,7 +562,6 @@ static cui_window_backdrop cui__mac_set_backdrop(cui_app *app, cui_window_backdr
         /* AppKit shapes the shadow after what is opaque and keeps it when that moves: it would show
          * through a clear background. */
         w.hasShadow = role != CUI_BACKDROP_TRANSLUCENT;
-        cui__mac_backdrop_theme(app);
     }
     return role;
 }
@@ -708,16 +697,12 @@ void *cui__plat_gl_proc(const char *name) {
 
 void cui__plat_gl_swap(cui_app *app) {
     CUIPlat *p = cui__p(app);
-    @autoreleasepool {
-        if (app->backdrop.active != CUI_BACKDROP_NONE) cui__mac_backdrop_theme(app);
-        [p.gl flushBuffer];
-    }
+    [p.gl flushBuffer];
 }
 
 void cui__plat_present(cui_app *app, const void *bgra, int w, int h, int stride) {
     CUIPlat *p = cui__p(app);
     @autoreleasepool {
-        if (app->backdrop.active != CUI_BACKDROP_NONE) cui__mac_backdrop_theme(app);
         CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         CGContextRef ctx = CGBitmapContextCreate((void *)bgra, (size_t)w, (size_t)h, 8, (size_t)stride, cs,
                                                  kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
@@ -758,9 +743,9 @@ void cui__plat_set_size(cui_app *app, int w, int h) {
 void *cui__plat_native(cui_app *app) { return (__bridge void *)cui__p(app).window; }
 void *cui__plat_native_display(cui_app *app) { (void)app; return NULL; }
 
-/* The title bar, and what shows behind the picture while the window is resized, follow the app's theme:
- * also when the app switches it with cui_set_theme, which is no event, so the loop checks before each
- * wait. The background fades over a few frames. */
+/* The title bar, a backdrop's material, and what shows behind the picture while the window is
+ * resized follow the app's theme: also when the app switches it with cui_set_theme, which is no
+ * event, so the loop checks before each wait. The background fades over a few frames. */
 static void cui__mac_sync_window_theme(cui_app *app) {
     CUIPlat *p = cui__p(app);
     cui_theme_mode mode = cui_get_theme_mode(app->ui);
@@ -772,7 +757,7 @@ static void cui__mac_sync_window_theme(cui_app *app) {
     cui_color bg = app->ui->theme.colors[CUI_TOKEN_BACKGROUND], old = p.background;
     if (memcmp(&bg, &old, sizeof bg) != 0) {
         p.background = bg;
-        if (p.window.opaque) p.window.backgroundColor = [NSColor colorWithSRGBRed:bg.r / 255.0 green:bg.g / 255.0 blue:bg.b / 255.0 alpha:1];
+        if (p.window.opaque) p.window.backgroundColor = cui__mac_background(app);
     }
 }
 
