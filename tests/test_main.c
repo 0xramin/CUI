@@ -8929,6 +8929,47 @@ static void test_rounded_clip_edges(void) {
     free(px);
 }
 
+typedef struct { float split; int clips; cui_id id; } compare_line_ctx;
+static void build_compare_line(cui_ctx *ui, void *u) {
+    compare_line_ctx *a = u;
+    for (int k = 0; k < a->clips; k++) cui_box_begin(ui, &(cui_box){ .clip = true, .width = CUI_FILL, .height = CUI_FILL });
+    cui_box(ui, .pad = 20) cui_image_compare(ui, "compare", 0, 0, &a->split, .width = CUI_PX(300), .height = 200);
+    a->id = cui_make_id(ui, "compare");
+    for (int k = 0; k < a->clips; k++) cui_box_end(ui);
+}
+/** The divider of an image comparison follows the rounded corners at both ends, and is drawn also without a clip left. */
+static void test_compare_line(void) {
+    printf("image compare: the divider keeps to the rounded corners\n");
+    enum { W = 800, H = 600 };
+    unsigned char *px = malloc(W * H * 4);
+    CHECK(px != NULL);
+    if (!px) return;
+    static const struct { float split; int clips; } at[] = { { 0, 0 }, { 0.005f, 0 }, { 0.02f, 0 }, { 0.5f, 0 }, { 0.98f, 0 }, { 0.995f, 0 }, { 1, 0 }, { 0.03f, 70 } };
+    for (int k = 0; k < (int)(sizeof at / sizeof *at); k++) {
+        cui_ctx *ui = new_ctx();
+        cui_set_theme(ui, CUI_THEME_DARK);   /* the line is white */
+        compare_line_ctx a = { at[k].split, at[k].clips, 0 };
+        run(ui, build_compare_line, &a, 60);
+        cui_rect r = rect_of(ui, a.id);
+        CHECK(r.w == 300 && r.h == 200);
+        cui_sw_render(g_sw, cui_get_draw_data(ui), px, W, H, W * 4, CUI_SW_RGBA);
+        const unsigned char *page = px + ((H - 1) * W + W - 1) * 4;
+        const float rad = cui_theme_get(ui)->radius_panel;
+        int outside = 0;
+        for (int c = 0; c < 4 && !a.clips; c++) for (int y = 0; y < (int)rad; y++) for (int x = -2; x < (int)rad; x++) {
+            float dx = rad - (float)x - 0.5f, dy = rad - (float)y - 0.5f;
+            int xx = c & 1 ? (int)(r.x + r.w) - 1 - x : (int)r.x + x, yy = c & 2 ? (int)(r.y + r.h) - 1 - y : (int)r.y + y;
+            if (sqrtf(dx * dx + dy * dy) > rad + 1.5f && memcmp(px + (yy * W + xx) * 4, page, 4) != 0) outside++;
+        }
+        CHECK(outside == 0);
+        /* and it is there, beside the straight part of the edge */
+        int x = (int)fminf(r.x + r.w * a.split, r.x + r.w - 1);
+        CHECK(px[(((int)r.y + 40) * W + x) * 4] > 200);
+        cui_destroy(ui);
+    }
+    free(px);
+}
+
 /** One input event can fill the last slot but cannot create another tag. */
 static void test_tag_limit_batch(void) {
     printf("tag input: enforce capacity for each separator\n");
@@ -19892,6 +19933,7 @@ int main(void) {
     test_rounded_clip();
     test_rounded_clip_parts();
     test_rounded_clip_edges();
+    test_compare_line();
     test_reorder();
     test_reorder_shrink();
     test_chrome();

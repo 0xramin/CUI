@@ -242,7 +242,11 @@ static void cui__paint_compare(cui_ctx *ui, cui_node *n, void *data) {
     cui__cmp_label(ui, p->lb, r.x + 12, r.y + 12, false, p);
     cui__cmp_label(ui, p->la, r.x + r.w - 12, r.y + 12, true, p);
     float x = r.x + split;
-    cui_draw_rect(ui, (cui_rect){ x - 1, r.y, 2, r.h }, CUI_CORNERS(0), p->line);
+    cui_rect line = { x - 1, r.y, 2, r.h };
+    /* beside a rounded corner the line keeps to it */
+    bool beside = CUI_MIN(line.x - r.x, r.x + r.w - line.x - line.w) < rad.tl;
+    if (beside) cui__draw_rect_part(ui, r, rad, line, p->line);
+    else cui_draw_rect(ui, line, CUI_CORNERS(0), p->line);
     float hr = 17 + 2 * p->hover;
     cui_vec2 c = { x, r.y + r.h * 0.5f };
     cui_draw_shadow(ui, (cui_rect){ c.x - hr, c.y - hr, hr * 2, hr * 2 }, CUI_CORNERS(hr), 12, 0, (cui_vec2){ 0, 3 }, cui__rgba(0, 0, 0, 60));
