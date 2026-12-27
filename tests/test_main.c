@@ -863,17 +863,59 @@ static void test_tap_then_press(void) {
         cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
         if (held) {
             run(ui, build_tap_pair, &t, 3);
-            /* the tap has clicked, the press has not yet; a tap on another button before any frame saw it is lost */
-            CHECK(t.clicks[0] == (seen || !other));
+            /* the tap has clicked, the press has not yet */
+            CHECK(t.clicks[0] == 1);
             CHECK(t.clicks[1] == 0);
             CHECK(cui_mouse_down(ui, CUI_MOUSE_LEFT));
         }
         cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
         run(ui, build_tap_pair, &t, 4);
         /* two taps in one frame are one double click */
-        if (other) CHECK(t.clicks[0] == seen && t.clicks[1] == 1);
+        if (other) CHECK(t.clicks[0] == 1 && t.clicks[1] == 1);
         else CHECK(t.clicks[0] == (seen || held ? 2 : 1));
         CHECK(!cui_mouse_down(ui, CUI_MOUSE_LEFT));
+        cui_destroy(ui);
+    }
+}
+
+/** What the pointer does after a release, before any frame, neither takes a click away nor makes one. */
+static void test_move_after_release(void) {
+    printf("interaction: a click counts where the button went up, wherever the pointer went since\n");
+    for (int tap = 0; tap < 2; tap++) for (int leave = 0; leave < 2; leave++) {
+        cui_ctx *ui = new_ctx();
+        tap_ctx t = { 0, 0, 1, 0, { { 0 } } };
+        run(ui, build_taps, &t, 3);
+        const cui_vec2 at = center(t.at[3]);
+        const float y = t.at[0].y + t.at[0].h - 10;
+        cui_input_mouse_move(ui, at.x, at.y); run(ui, build_taps, &t, 1);
+        /* let go on the button, then away */
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+        if (!tap) run(ui, build_taps, &t, 1);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        if (leave) cui_input_mouse_leave(ui); else cui_input_mouse_move(ui, 700, 500);
+        CHECK(leave ? cui_mouse_pos(ui).x < -1e5f : cui_mouse_pos(ui).x == 700);
+        run(ui, build_taps, &t, 1);
+        CHECK(t.clicks == 1);
+        run(ui, build_taps, &t, 2);
+        CHECK(leave ? cui_mouse_pos(ui).x < -1e5f : cui_mouse_pos(ui).x == 700);
+        /* let go beside it, then back on it */
+        cui_input_mouse_move(ui, at.x, at.y); run(ui, build_taps, &t, 1);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_taps, &t, 1);
+        cui_input_mouse_move(ui, 700, 500);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        cui_input_mouse_move(ui, at.x, at.y);
+        run(ui, build_taps, &t, 3);
+        CHECK(t.clicks == 1);
+        /* a slider keeps the place of the click */
+        cui_input_mouse_move(ui, t.at[0].x + t.at[0].w * 0.75f, y); run(ui, build_taps, &t, 1);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+        if (!tap) run(ui, build_taps, &t, 1);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        if (leave) cui_input_mouse_leave(ui); else cui_input_mouse_move(ui, t.at[0].x + t.at[0].w * 0.25f, y);
+        run(ui, build_taps, &t, 3);
+        CHECK_NEAR(t.volume, 75, 4);
+        run(ui, build_taps, &t, 120);
+        CHECK(!cui_needs_redraw(ui));   /* nothing waits any more */
         cui_destroy(ui);
     }
 }
@@ -16172,6 +16214,7 @@ int main(void) {
     test_click_then_keys();
     test_tap_between_frames();
     test_tap_then_press();
+    test_move_after_release();
     test_press_waits_for_release();
     test_keyboard_nav();
     test_copy_button_focus();

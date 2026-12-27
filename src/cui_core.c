@@ -545,10 +545,22 @@ static bool cui__input_handled(cui_ctx *ui, const cui_input_event *event) {
     cui__poke(ui);
     return true;
 }
+
+/** After a release the pointer waits where the button went up until a frame has seen that, or the frame
+ * would look for the click, the drop or the slider where the pointer went next. */
+static bool cui__pointer_waits(cui_ctx *ui, float x, float y, bool inside) {
+    bool waits = ui->mouse_next.waits;
+    if (x != ui->mx || y != ui->my || inside != ui->mouse_inside)
+        for (int i = 0; i < 3; i++) waits |= ui->mreleased[i] || ui->mrelease_next[i];
+    if (waits) { ui->mouse_next.x = x; ui->mouse_next.y = y; ui->mouse_next.inside = inside; ui->mouse_next.waits = true; }
+    return waits;
+}
+
 void cui_input_mouse_move(cui_ctx *ui, float x, float y) {
     const cui_input_event event = { .kind = CUI_INPUT_MOUSE_MOVE, .position = {x, y} };
     if (cui__input_handled(ui, &event)) return;
     if (x != ui->mx || y != ui->my || !ui->mouse_inside) cui__poke(ui);
+    if (cui__pointer_waits(ui, x, y, true)) return;
     ui->mx = x; ui->my = y; ui->mouse_inside = true;
 }
 
@@ -563,9 +575,11 @@ static void cui__pointer_away(cui_ctx *ui) {
 void cui_input_mouse_leave(cui_ctx *ui) {
     const cui_input_event event = { .kind = CUI_INPUT_MOUSE_LEAVE };
     if (cui__input_handled(ui, &event)) return;
+    cui__poke(ui);
+    const bool moved = ui->mouse_next.waits;
+    if (cui__pointer_waits(ui, moved ? ui->mouse_next.x : ui->mx, moved ? ui->mouse_next.y : ui->my, false)) return;
     ui->mouse_inside = false;
     cui__pointer_away(ui);
-    cui__poke(ui);
 }
 
 /** Classify pending presses against the current frame's clock, including batched clicks. */
@@ -627,26 +641,35 @@ static void cui__button_later(cui_ctx *ui, cui_mouse_button b, bool down) {
     int n = ui->mlater_n[b];
     if (n && ui->mlater[b][n - 1].down == down) return;
     if (n == CUI_COUNTOF(ui->mlater[b])) { ui->mlater_n[b]--; return; }
-    ui->mlater[b][n].x = ui->mx; ui->mlater[b][n].y = ui->my; ui->mlater[b][n].down = down;
+    const bool moved = ui->mouse_next.waits;
+    ui->mlater[b][n].x = moved ? ui->mouse_next.x : ui->mx; ui->mlater[b][n].y = moved ? ui->mouse_next.y : ui->my;
+    ui->mlater[b][n].inside = moved ? ui->mouse_next.inside : ui->mouse_inside;
+    ui->mlater[b][n].down = down;
     ui->mlater_n[b]++;
 }
 
-/** Once a frame has seen a release, hand over what waited for it, up to the next release. */
-static void cui__buttons_due(cui_ctx *ui) {
-    const float mx = ui->mx, my = ui->my;
+/** Once a frame has seen a release, hand over what waited for it: presses and releases up to the next
+ * release, or else where the pointer went. */
+static void cui__pointer_due(cui_ctx *ui) {
+    bool again = false;   /* the pointer stays where one of them happened until the next frame has seen it */
     for (int b = 0; b < 3; b++) {
         int done = 0;
         while (done < ui->mlater_n[b] && !(ui->mlater[b][done].down && (ui->mreleased[b] || ui->mrelease_next[b]))) {
-            ui->mx = ui->mlater[b][done].x; ui->my = ui->mlater[b][done].y;   /* it happened there */
+            ui->mx = ui->mlater[b][done].x; ui->my = ui->mlater[b][done].y; ui->mouse_inside = ui->mlater[b][done].inside;
             cui__mouse_button(ui, (cui_mouse_button)b, ui->mlater[b][done].down);
             done++;
         }
-        if (!done) continue;
+        again |= done > 0 || ui->mreleased[b];
         ui->mlater_n[b] -= done;
         memmove(ui->mlater[b], ui->mlater[b] + done, sizeof ui->mlater[b][0] * (size_t)ui->mlater_n[b]);
-        cui__poke(ui);
     }
-    ui->mx = mx; ui->my = my;
+    if (again || ui->mouse_next.waits) cui__poke(ui);
+    if (!ui->mouse_next.waits) return;
+    again &= ui->mouse_next.x != ui->mx || ui->mouse_next.y != ui->my || ui->mouse_next.inside != ui->mouse_inside;
+    if (again) return;
+    ui->mx = ui->mouse_next.x; ui->my = ui->mouse_next.y; ui->mouse_inside = ui->mouse_next.inside;
+    ui->mouse_next.waits = false;
+    cui__pointer_away(ui);
 }
 
 void cui_input_mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
@@ -655,7 +678,7 @@ void cui_input_mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
     if (cui__input_handled(ui, &event)) return;
     cui__poke(ui);
     /* a press before any frame saw the release of the last one waits: what that one held must see it end first */
-    if (ui->mlater_n[b] || (down && ui->mreleased[b] && !ui->mpressed[b])) cui__button_later(ui, b, down);
+    if (ui->mlater_n[b] || ui->mouse_next.waits || (down && ui->mreleased[b] && !ui->mpressed[b])) cui__button_later(ui, b, down);
     else cui__mouse_button(ui, b, down);
 }
 
@@ -761,7 +784,7 @@ void cui_input_key(cui_ctx *ui, cui_key key, bool down, int mods) {
 void cui_input_file_hover(cui_ctx *ui, bool hovering, float x, float y) {
     ui->drag_hover = hovering;
     ui->drag_x = x; ui->drag_y = y;
-    if (hovering) { ui->mx = x; ui->my = y; ui->mouse_inside = true; }
+    if (hovering) { ui->mx = x; ui->my = y; ui->mouse_inside = true; ui->mouse_next.waits = false; }
     cui__poke(ui);
 }
 
@@ -781,7 +804,7 @@ void cui_input_file_drop(cui_ctx *ui, const char *const *paths, int count, float
         ui->drop_used += n;
     }
     ui->drop_x = x; ui->drop_y = y;
-    ui->mx = x; ui->my = y;
+    ui->mx = x; ui->my = y; ui->mouse_next.waits = false;
     ui->drop_claimed = false;
     cui__poke(ui);
 }
@@ -842,7 +865,10 @@ bool cui_shortcut(cui_ctx *ui, int mods, cui_key key) {
     int relevant = CUI_MOD_SHIFT | CUI_MOD_CTRL | CUI_MOD_ALT | CUI_MOD_SUPER;
     return cui_key_pressed(ui, key) && (ui->mods & relevant) == mods;
 }
-cui_vec2 cui_mouse_pos(cui_ctx *ui) { cui_vec2 v = { ui->mx, ui->my }; return v; }
+cui_vec2 cui_mouse_pos(cui_ctx *ui) {
+    if (!ui->in_frame && ui->mouse_next.waits) return ui->mouse_next.inside ? (cui_vec2){ ui->mouse_next.x, ui->mouse_next.y } : (cui_vec2){ -1e6f, -1e6f };
+    return (cui_vec2){ ui->mx, ui->my };
+}
 bool cui_mouse_down(cui_ctx *ui, cui_mouse_button b) {
     if ((int)b < 0 || (int)b > 2) return false;
     if (ui->in_frame) return ui->mdown[b];
@@ -1299,7 +1325,7 @@ void cui_end_frame(cui_ctx *ui) {
         ui->mreleased[i] = true;
         cui__poke(ui);
     }
-    cui__buttons_due(ui);
+    cui__pointer_due(ui);
     ui->wanted_frame = cui_needs_redraw(ui);
     ui->text_in_len = 0;
     ui->text_in[0] = 0;
