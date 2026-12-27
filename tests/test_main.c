@@ -12455,6 +12455,244 @@ static void build_media(cui_ctx *ui, void *u) {
     }
 }
 
+typedef struct { int deck, thrown, count; } deck_ctx;
+
+static cui_color deck_color(int card) { return (cui_color){ (uint8_t)(10 + card), 200, 30, 255 }; }
+
+/** A deck without end: only the app knows which card comes next. */
+static void build_deck(cui_ctx *ui, void *user) {
+    deck_ctx *a = user;
+    cui_box(ui, .pad_left = 300) {
+        cui_card_stack_begin(ui, "deck", a->count, &(cui_card_stack_opts){ .width = CUI_PX(200), .height = 120 });
+        for (int k = 0; k < a->count; k++)
+            cui_card_stack_item(ui, k) cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .bg = deck_color(a->deck + k)) {}
+        a->thrown = cui_card_stack_end(ui);
+        if (a->thrown) a->deck++;
+    }
+}
+
+/** How a card was drawn: the place of its left edge, and its opacity, 0 if it was not drawn. */
+static float deck_card(cui_ctx *ui, int card, float *opacity) {
+    const cui_draw_data *dd = cui_get_draw_data(ui);
+    cui_color c = deck_color(card);
+    float x = 1e9f;
+    *opacity = 0;
+    for (int i = 0; i < dd->vertex_count; i++) {
+        const cui_vertex *v = &dd->vertices[i];
+        if (v->color.r != c.r || v->color.g != c.g || v->color.b != c.b) continue;
+        x = fminf(x, v->x);
+        *opacity = (float)v->color.a / 255.0f;
+    }
+    return x;
+}
+
+/** When the top card has left, it does not come back for a frame, and no card appears or goes at once. */
+static void test_card_stack_throw(void) {
+    printf("card stack: a thrown card leaves for good, and the next ones move up smoothly\n");
+    for (int way = 0; way < 4; way++) {   /* right, left, from far out, without motion */
+        cui_ctx *ui = new_ctx();
+        cui_set_reduced_motion(ui, way == 3);
+        deck_ctx a = { .count = 3 };
+        const float dir = way == 1 ? -1.0f : 1.0f;
+        run(ui, build_deck, &a, 60);
+        float seen[4], home = deck_card(ui, 0, &seen[0]), op;
+        for (int card = 0; card < 4; card++) deck_card(ui, card, &seen[card]);
+        CHECK(seen[0] > 0.99f && seen[2] > 0.7f && seen[3] == 0);
+        cui_input_mouse_move(ui, 400, 60); run(ui, build_deck, &a, 2);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_deck, &a, 1);
+        const float way_out = way == 2 ? 290.0f : 100.0f;
+        cui_input_mouse_move(ui, 400 + dir * way_out, 60); run(ui, build_deck, &a, 60);   /* at rest: no flick */
+        CHECK_NEAR(deck_card(ui, 0, &op) - home, dir * way_out, 1);
+        CHECK(a.deck == 0 && op > 0.99f);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        int throws = 0, back = 0, jumps = 0;
+        for (int f = 0; f < 120; f++) {
+            run(ui, build_deck, &a, 1);
+            if (a.thrown) { throws++; CHECK(a.thrown == (int)dir); }
+            for (int card = 0; card < 4; card++) {
+                float x = deck_card(ui, card, &op);
+                if (card == 0 && op > 0 && (x - home) * dir < way_out - 1) back++;
+                if (way < 3 && fabsf(op - seen[card]) > 0.35f) jumps++;
+                seen[card] = op;
+            }
+        }
+        CHECK(throws == 1 && a.deck == 1);
+        CHECK(back == 0);
+        CHECK(jumps == 0);
+        CHECK_NEAR(deck_card(ui, 1, &op), home, 0.5);
+        CHECK(op > 0.99f && seen[0] == 0);
+        CHECK_NEAR(seen[3], 0.76, 0.01);
+        cui_destroy(ui);
+    }
+}
+
+static void build_deck_disabled(cui_ctx *ui, void *user) { cui_disabled_scope(ui, true) build_deck(ui, user); }
+
+/** What can happen while a card is dragged or on its way out. */
+static void test_card_stack_interrupted(void) {
+    printf("card stack: a leaving pointer, an emptied deck, keys during a drag and quick throws\n");
+    cui_ctx *ui = new_ctx();
+    cui_set_reduced_motion(ui, false);
+    deck_ctx a = { .count = 3 };
+    int thrown = 0;
+    float op, seen;
+    run(ui, build_deck, &a, 60);
+    const float home = deck_card(ui, 0, &op);
+    /* the pointer leaves the window during a short drag: the card waits where it is, and is not thrown */
+    cui_input_mouse_move(ui, 400, 60); run(ui, build_deck, &a, 2);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_deck, &a, 1);
+    cui_input_mouse_move(ui, 420, 60); run(ui, build_deck, &a, 30);
+    cui_input_mouse_leave(ui); run(ui, build_deck, &a, 5);
+    CHECK_NEAR(deck_card(ui, 0, &op) - home, 20, 1);
+    /* the keys do nothing while the pointer holds the card */
+    cui_input_key(ui, CUI_KEY_RIGHT, true, 0); run(ui, build_deck, &a, 1);
+    cui_input_key(ui, CUI_KEY_RIGHT, false, 0); run(ui, build_deck, &a, 5);
+    CHECK_NEAR(deck_card(ui, 0, &op) - home, 20, 1);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+    for (int f = 0; f < 60; f++) { run(ui, build_deck, &a, 1); thrown += a.thrown != 0; }
+    CHECK(thrown == 0);
+    CHECK_NEAR(deck_card(ui, 0, &op), home, 0.5);
+    /* past the distance of a throw too, with the button let go later or before the next frame */
+    for (int later = 0; later < 2; later++) {
+        cui_input_mouse_move(ui, 400, 60); run(ui, build_deck, &a, 2);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_deck, &a, 1);
+        cui_input_mouse_move(ui, 500, 60); run(ui, build_deck, &a, 30);
+        cui_input_mouse_leave(ui);
+        if (later) run(ui, build_deck, &a, 5);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        for (int f = 0; f < 60; f++) { run(ui, build_deck, &a, 1); thrown += a.thrown != 0; }
+        CHECK(thrown == 0 && a.deck == 0);
+        CHECK_NEAR(deck_card(ui, 0, &op), home, 0.5);
+    }
+    /* back inside before the button goes up, though no frame saw it: that is a throw */
+    cui_input_mouse_move(ui, 400, 60); run(ui, build_deck, &a, 2);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_deck, &a, 1);
+    cui_input_mouse_move(ui, 500, 60); run(ui, build_deck, &a, 30);
+    cui_input_mouse_leave(ui); run(ui, build_deck, &a, 1);
+    cui_input_mouse_move(ui, 500, 60); cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+    for (int f = 0; f < 60; f++) { run(ui, build_deck, &a, 1); thrown += a.thrown != 0; }
+    CHECK(thrown == 1 && a.deck == 1);
+    thrown = a.deck = 0;
+    run(ui, build_deck, &a, 60);
+    /* a press on a card that springs back takes hold of it where it is */
+    cui_input_mouse_move(ui, 400, 60); run(ui, build_deck, &a, 2);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_deck, &a, 1);
+    cui_input_mouse_move(ui, 460, 60); run(ui, build_deck, &a, 30);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); run(ui, build_deck, &a, 4);
+    const float back = deck_card(ui, 0, &op);
+    CHECK(back - home > 15);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_deck, &a, 2);
+    CHECK_NEAR(deck_card(ui, 0, &op), back, 0.5);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); run(ui, build_deck, &a, 60);
+    CHECK(a.deck == 0);
+    /* a stack that is disabled, or away, during a drag lets go of the card */
+    for (int away = 0; away < 2; away++) {
+        cui_input_mouse_move(ui, 400, 60); run(ui, build_deck, &a, 2);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_deck, &a, 1);
+        cui_input_mouse_move(ui, 500, 60); run(ui, build_deck, &a, 30);
+        CHECK_NEAR(deck_card(ui, 0, &op) - home, 100, 1);
+        run(ui, away ? build_nothing : build_deck_disabled, &a, 2);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        run(ui, away ? build_nothing : build_deck_disabled, &a, 2);
+        run(ui, build_deck, &a, 60);
+        CHECK(a.deck == 0);
+        CHECK_NEAR(deck_card(ui, 0, &op), home, 0.5);
+        a.deck = 0;
+    }
+    /* a second throw while the deck still moves up: the cards go on from where they are */
+    deck_card(ui, 3, &seen);
+    int jumps = 0;
+    for (int f = 0; f < 90; f++) {
+        if (f == 0 || f == 12) cui_input_key(ui, CUI_KEY_RIGHT, true, 0);
+        run(ui, build_deck, &a, 1);
+        cui_input_key(ui, CUI_KEY_RIGHT, false, 0);
+        thrown += a.thrown != 0;
+        deck_card(ui, 3, &op);
+        if (fabsf(op - seen) > 0.09f) jumps++;
+        seen = op;
+    }
+    CHECK(thrown == 2 && jumps == 0);
+    /* the deck is empty before the card is gone: there is nothing to report, then or later */
+    thrown = 0;
+    cui_input_key(ui, CUI_KEY_RIGHT, true, 0); run(ui, build_deck, &a, 1);
+    cui_input_key(ui, CUI_KEY_RIGHT, false, 0); run(ui, build_deck, &a, 1);
+    a.count = 0;
+    for (int f = 0; f < 60; f++) { run(ui, build_deck, &a, 1); thrown += a.thrown != 0; }
+    a.count = 3;
+    run(ui, build_deck, &a, 2);
+    CHECK(thrown == 0 && a.thrown == 0);
+    CHECK_NEAR(deck_card(ui, a.deck, &op), home, 0.5);
+    cui_destroy(ui);
+}
+
+typedef struct { int count, pressed; cui_id card[12]; bool scoped, tall; int visible; } deck_button_ctx;
+
+static void build_deck_buttons(cui_ctx *ui, void *user) {
+    deck_button_ctx *a = user;
+    cui_column(ui, .width = CUI_PX(200)) {
+        cui_card_stack_begin(ui, "deck", a->count, &(cui_card_stack_opts){ .width = CUI_PX(200), .height = 120, .visible = a->visible });
+        for (int k = 0; k < a->count; k++) cui_card_stack_item(ui, k) {
+            if (a->scoped) cui_push_focus_scope(ui, cui_make_id(ui, "card"), true);
+            if (a->tall) cui_gap(ui, 98);   /* down to the edge that shows under the card before it */
+            if (cui_button(ui, "Open")) a->pressed = k;
+            a->card[k] = cui_last_id(ui);
+            if (a->scoped) cui_pop_focus_scope(ui);
+        }
+        cui_card_stack_end(ui);
+        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(200)) {}
+    }
+}
+
+/** Only the cards that show are there, and only the top one takes the keyboard. */
+static void test_card_stack_hidden(void) {
+    printf("card stack: hidden cards take no clicks, no keys and nothing to draw\n");
+    cui_ctx *ui = new_ctx();
+    deck_button_ctx a = { .count = 3, .pressed = -1 };
+    run(ui, build_deck_buttons, &a, 5);
+    const int vertices = cui_get_draw_data(ui)->vertex_count;
+    a.count = 12;
+    run(ui, build_deck_buttons, &a, 5);
+    CHECK(cui_get_draw_data(ui)->vertex_count == vertices);
+    for (float y = 150; y < 300; y += 5) for (float x = 5; x < 200; x += 15) click_at(ui, build_deck_buttons, &a, x, y);
+    CHECK(a.pressed == -1);
+    int covered = 0, top = 0;
+    for (int i = 0; i < 6; i++) {
+        key(ui, build_deck_buttons, &a, CUI_KEY_TAB, 0);
+        for (int k = 0; k < 12; k++) if (cui_focused_id(ui) == a.card[k]) { if (k) covered++; else top++; }
+    }
+    CHECK(covered == 0 && top == 3);   /* in turn with the stack itself */
+    /* asked to, a control in a covered or hidden card takes neither the focus nor the key that comes with it */
+    for (int k = 1; k < 6; k += 4) {
+        const cui_id focused = cui_focused_id(ui);
+        cui_focus_id(ui, a.card[k]);
+        key(ui, build_deck_buttons, &a, CUI_KEY_ENTER, 0);
+        key(ui, build_deck_buttons, &a, CUI_KEY_ENTER, 0);
+        CHECK(a.pressed == (focused == a.card[0] ? 0 : -1) && cui_focused_id(ui) == focused);
+        a.pressed = -1;
+    }
+    /* a control in the edge of a covered card is held while that card is hidden: letting go does not click it */
+    cui_input_mouse_leave(ui); cui_focus_id(ui, 0);
+    run(ui, build_deck_buttons, &a, 2);
+    for (int hide = 0; hide < 2; hide++) {
+        a.tall = true; a.visible = 3; a.pressed = -1;
+        run(ui, build_deck_buttons, &a, 60);
+        cui_input_mouse_move(ui, 40, 134); run(ui, build_deck_buttons, &a, 1);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_deck_buttons, &a, 1);
+        if (hide) a.visible = 2;
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); run(ui, build_deck_buttons, &a, 2);
+        CHECK(a.pressed == (hide ? -1 : 2));
+    }
+    a.tall = false; a.visible = 0;
+    /* with a focus scope in every card, the one of the top card counts */
+    cui_destroy(ui);
+    ui = new_ctx();
+    a.scoped = true;
+    run(ui, build_deck_buttons, &a, 3);
+    key(ui, build_deck_buttons, &a, CUI_KEY_TAB, 0);
+    CHECK(cui_focused_id(ui) == a.card[0]);
+    cui_destroy(ui);
+}
+
 static void test_media(void) {
     printf("social and media: comment likes, carousel drag and keys, compare slider, card stack throw\n");
     cui_ctx *ui = new_ctx();
@@ -18754,6 +18992,9 @@ int main(void) {
     test_gradient_hex_draft();
     test_timeline();
     test_media();
+    test_card_stack_throw();
+    test_card_stack_interrupted();
+    test_card_stack_hidden();
     test_viz();
     test_rings_center();
     test_pinch_components();

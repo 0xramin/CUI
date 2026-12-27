@@ -1689,6 +1689,10 @@ int dir = cui_card_stack_end(ui);   /* -1 or 1 when the top card was thrown left
 
 Drag the divider, or focus it and use the arrow keys. Pass the pictures' `aspect` (width over height) and they are cropped to fill the box instead of stretched. The top card of the stack follows the pointer; past a third of its width, or with a fast flick, it flies off and the cards behind move up. Cards clip their content to a rectangle, so content that fills a card gives itself a radius of 25 (the card's 26, less its 1px border) and its corners line up.
 
+`cui_card_stack_end` returns the direction on the last frame the thrown card is built, by then faded out, so change the deck when it does. The first `visible` cards show (3 by default); you can build more, and they take no clicks. Controls on the top card work as usual, while those of the cards behind are left out of the Tab order.
+
+Keyboard: Tab focuses the stack, and Left and Right throw the top card.
+
 ### Image viewer and cropper
 
 A picture you can zoom and pan, and a crop tool with a frame you drag.
