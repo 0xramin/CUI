@@ -19269,6 +19269,123 @@ static void test_sw_scroll_blit(void) {
     }
 }
 
+/* ---- bit-exact SIMD/LUT blending parity vs scalar formula ---- */
+static uint8_t ref_blend_ch(float s, uint8_t d, float ia) {
+    float v = s + (d / 255.0f) * ia;
+    if (v < 0.0f) v = 0.0f; else if (v > 1.0f) v = 1.0f;
+    return (uint8_t)(v * 255.0f + 0.5f);
+}
+static void test_sw_blend_simd_exact(void) {
+    printf("software renderer: SIMD/LUT blend matches scalar formula bit-for-bit (RGBA & BGRA)\n");
+    static const int alphas[] = { 0, 1, 2, 17, 64, 127, 128, 129, 200, 253, 254, 255 };
+    static const uint8_t colors[][3] = { {0,0,0}, {255,255,255}, {255,0,0}, {0,180,90}, {37,99,235}, {123,45,67} };
+    cui_sw_renderer *sw = cui_sw_create();
+    cui_sw_set_threads(sw, 1);
+    cui_renderer_iface rf = cui_sw_iface(sw);
+    uint8_t *px = malloc(256 * 4);
+    uint8_t bg_rgba[256 * 4];
+    CHECK(px);
+    for (int x = 0; x < 256; x++) {
+        bg_rgba[x * 4 + 0] = (uint8_t)x;
+        bg_rgba[x * 4 + 1] = (uint8_t)((x * 3) & 255);
+        bg_rgba[x * 4 + 2] = (uint8_t)(255 - x);
+        bg_rgba[x * 4 + 3] = 255;
+    }
+    uint8_t r8[256];
+    for (int i = 0; i < 256; i++) r8[i] = (uint8_t)i;
+    cui_texture tbg = rf.texture_create(rf.user, 256, 1, CUI_TEXTURE_RGBA8, bg_rgba);
+    cui_texture t8 = rf.texture_create(rf.user, 256, 1, CUI_TEXTURE_R8, r8);
+    for (int fmt_i = 0; fmt_i < 2; fmt_i++) {
+        cui_sw_format fmt = fmt_i ? CUI_SW_BGRA : CUI_SW_RGBA;
+        int ri = fmt_i ? 2 : 0, bi = fmt_i ? 0 : 2;
+        for (size_t ci = 0; ci < sizeof colors / sizeof colors[0]; ci++) {
+            for (size_t ai = 0; ai < sizeof alphas / sizeof alphas[0]; ai++) {
+                cui_color fg = { colors[ci][0], colors[ci][1], colors[ci][2], (uint8_t)alphas[ai] };
+                float cr = fg.r / 255.0f, cg = fg.g / 255.0f, cb = fg.b / 255.0f, ca = fg.a / 255.0f;
+                for (int run_i = 0; run_i < 2; run_i++) {
+                    int n = run_i ? 256 : 7;
+                    cui_vertex v[8];
+                    memset(v, 0, sizeof v);
+                    v[0].x = 0; v[0].y = 0; v[0].u = 0; v[0].v = 0;
+                    v[1].x = 256; v[1].y = 0; v[1].u = 1; v[1].v = 0;
+                    v[2].x = 256; v[2].y = 1; v[2].u = 1; v[2].v = 1;
+                    v[3].x = 0; v[3].y = 1; v[3].u = 0; v[3].v = 1;
+                    for (int k = 0; k < 4; k++) { v[k].mode = CUI_SHADE_IMAGE; v[k].color = (cui_color){255,255,255,255}; v[k].hw = 256.0f; v[k].hh = 256.0f; }
+                    v[4].x = 0; v[4].y = 0;
+                    v[5].x = (float)n; v[5].y = 0;
+                    v[6].x = (float)n; v[6].y = 1;
+                    v[7].x = 0; v[7].y = 1;
+                    for (int k = 4; k < 8; k++) { v[k].mode = CUI_SHADE_SOLID; v[k].color = fg; }
+                    uint32_t ix[12] = { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 };
+                    cui_draw_cmd cmds[2] = {
+                        { { 0, 0, 256, 1 }, tbg, 0, 6 },
+                        { { 0, 0, (float)n, 1 }, 0, 6, 6 },
+                    };
+                    cui_draw_data dd = { v, 8, ix, 12, cmds, 2, 256, 1, { 0, 0, 0, 255 }, t8, NULL, 0 };
+                    cui_sw_render(sw, &dd, px, 256, 1, 256 * 4, fmt);
+                    for (int x = 0; x < n; x++) {
+                        uint8_t br = bg_rgba[x * 4 + 0], bg_ = bg_rgba[x * 4 + 1], bb = bg_rgba[x * 4 + 2];
+                        uint8_t er = br, eg = bg_, eb = bb, ea = 255;
+                        if (ca > 0.0005f) {
+                            if (ca >= 0.9995f) {
+                                er = (uint8_t)(cr * 255.0f + 0.5f);
+                                eg = (uint8_t)(cg * 255.0f + 0.5f);
+                                eb = (uint8_t)(cb * 255.0f + 0.5f);
+                                ea = 255;
+                            } else {
+                                float ia = 1.0f - ca;
+                                er = ref_blend_ch(cr * ca, br, ia);
+                                eg = ref_blend_ch(cg * ca, bg_, ia);
+                                eb = ref_blend_ch(cb * ca, bb, ia);
+                                ea = ref_blend_ch(ca, 255, ia);
+                            }
+                        }
+                        uint8_t *p = px + x * 4;
+                        CHECK(p[ri] == er && p[1] == eg && p[bi] == eb && p[3] == ea);
+                    }
+                }
+                cui_color bg = { 40, 120, 200, 255 };
+                cui_vertex v[4];
+                memset(v, 0, sizeof v);
+                v[0].x = 0; v[0].y = 0; v[0].u = 0; v[0].v = 0;
+                v[1].x = 256; v[1].y = 0; v[1].u = 1; v[1].v = 0;
+                v[2].x = 256; v[2].y = 1; v[2].u = 1; v[2].v = 1;
+                v[3].x = 0; v[3].y = 1; v[3].u = 0; v[3].v = 1;
+                for (int k = 0; k < 4; k++) { v[k].mode = CUI_SHADE_TEXT; v[k].color = fg; }
+                uint32_t ix[6] = { 0, 1, 2, 0, 2, 3 };
+                cui_draw_cmd cmd = { { 0, 0, 256, 1 }, t8, 0, 6 };
+                cui_draw_data dd = { v, 4, ix, 6, &cmd, 1, 256, 1, bg, t8, NULL, 0 };
+                cui_sw_render(sw, &dd, px, 256, 1, 256 * 4, fmt);
+                for (int x = 0; x < 256; x++) {
+                    float cov = x / 255.0f;
+                    float al = ca * cov;
+                    uint8_t er = bg.r, eg = bg.g, eb = bg.b, ea = bg.a;
+                    if (al > 0.0005f) {
+                        if (al >= 0.9995f) {
+                            er = (uint8_t)((cr * al > 1 ? 1 : cr * al) * 255.0f + 0.5f);
+                            eg = (uint8_t)((cg * al > 1 ? 1 : cg * al) * 255.0f + 0.5f);
+                            eb = (uint8_t)((cb * al > 1 ? 1 : cb * al) * 255.0f + 0.5f);
+                            ea = 255;
+                        } else {
+                            float ia = 1.0f - al;
+                            er = ref_blend_ch(cr * al, bg.r, ia);
+                            eg = ref_blend_ch(cg * al, bg.g, ia);
+                            eb = ref_blend_ch(cb * al, bg.b, ia);
+                            ea = ref_blend_ch(al, bg.a, ia);
+                        }
+                    }
+                    uint8_t *p = px + x * 4;
+                    CHECK(p[ri] == er && p[1] == eg && p[bi] == eb && p[3] == ea);
+                }
+            }
+        }
+    }
+    rf.texture_destroy(rf.user, tbg);
+    rf.texture_destroy(rf.user, t8);
+    free(px);
+    cui_sw_destroy(sw);
+}
+
 /* ---- software renderer: empty textures and updates that hang over an edge ---- */
 typedef struct { cui_texture empty, quad; } swtex_ctx;
 static void build_swtex(cui_ctx *ui, void *u) {
@@ -20083,6 +20200,7 @@ int main(void) {
     test_atlas_wide_glyph();
     test_sw_incremental();
     test_sw_scroll_blit();
+    test_sw_blend_simd_exact();
     test_sw_texture_edges();
     test_emoji_release();
     test_planning();
