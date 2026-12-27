@@ -60,14 +60,15 @@ An idle CUI app costs nothing: with no input and nothing animating, `cui_needs_r
 
 `cui_set_input_hook` delivers events synchronously before CUI batches them.
 An observer can handle pointer motion, buttons, scrolling with its phases
-(`CUI_INPUT_SCROLL_PHASE`) and focus changes
+(`CUI_INPUT_SCROLL_PHASE`), pinches (`CUI_INPUT_PINCH`) and focus changes
 while returning false so CUI controls still receive the same input. A hook
 that returns true owns delivery. Copy any text kept beyond the callback.
 Text events hold no ASCII control characters, so read Enter, Tab, Backspace,
 Escape and Delete from their key events.
 
 A host that queues input can replay its pointer events through the normal
-entry points, scroll phases in their order between the scroll events. For key, text and focus events, call `cui_dispatch_input` after
+entry points, scroll phases in their order between the scroll events. For key,
+text and focus events, call `cui_dispatch_input` after
 `cui_begin_frame` and before submitting components. A route can handle an
 event or let CUI apply its default action. Unregister capture during replay.
 Submit a [focusable canvas](custom-components.md#keyboard-focus) with
