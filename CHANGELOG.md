@@ -28,6 +28,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - Month calendar: the names of the weekdays start where the numbers under them do, and the unit of `cui_readout` sits on the baseline of its value. Both had asked for it with padding, which text did not keep.
 - Month calendar: in a right-to-left interface the names of the weekdays are over their days. They were in the opposite order to the days, which run from left to right.
 - With the GLFW backend, scrolling sideways moves the content the same way as with the other backends; it was reversed ([#314](https://github.com/yappologistic/CUI/issues/314), [#317](https://github.com/yappologistic/CUI/pull/317)).
+- A component on a zoomed board or in a zoomed node editor gets the places where the mouse button was pressed and released in its own scale, as it gets the pointer: a click on an event of a week calendar there is a click again and no longer moves the event ([#312](https://github.com/yappologistic/CUI/issues/312), [#315](https://github.com/yappologistic/CUI/pull/315)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 

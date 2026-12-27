@@ -2629,6 +2629,34 @@ static void test_scroll_swipe(void) {
     cui_destroy(ui);
 }
 
+typedef struct { cui_node_view view; cui_rect rect; cui_cal_event event; int clicked; } board_week_ctx;
+
+static void build_board_week(cui_ctx *ui, void *user) {
+    board_week_ctx *a = user;
+    if (!cui_board_begin(ui, "board", &a->view, .width = CUI_PX(780), .height = CUI_PX(580))) return;
+    cui_board_item(ui, 1, &a->rect) {
+        int r = cui_week_calendar(ui, "week", ((cui_date){ 2026, 1, 5 }), &a->event, 1, .start_hour = 8, .end_hour = 14, .hour_height = 40, .height = CUI_PX(300));
+        if (r >= 0) a->clicked = r;
+    }
+    cui_board_end(ui);
+}
+
+/** Components on a zoomed board read where the button was pressed and released in their own scale. */
+static void test_press_in_board(void) {
+    printf("board: a click on a calendar event in a zoomed item is a click, not a drag\n");
+    cui_ctx *ui = new_ctx();
+    board_week_ctx a = { .view = { .zoom = 0.5f }, .rect = { 100, 100, 900, 0 }, .event = { .title = "Review", .day = 3, .start = 9, .end = 13 }, .clicked = -1 };
+    run(ui, build_board_week, &a, 4);
+    for (float y = 60; y < 240 && a.clicked < 0; y += 20) for (float x = 250; x < 400 && a.clicked < 0; x += 20) {
+        cui_input_mouse_move(ui, x, y); run(ui, build_board_week, &a, 1);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_board_week, &a, 4);   /* held for a moment, as a click is */
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); run(ui, build_board_week, &a, 1);
+    }
+    CHECK(a.clicked == 0);
+    CHECK(a.event.day == 3 && a.event.start == 9);
+    cui_destroy(ui);
+}
+
 /* pickers ------------------------------------------------------------------ */
 
 typedef struct { int day; float value; cui_id wheel, tape; } scroll_picker_case;
@@ -15731,6 +15759,7 @@ int main(void) {
     test_range_slider_context_menu();
     test_swipe();
     test_scroll_swipe();
+    test_press_in_board();
     test_multi_disabled_keys();
     for (int all = 0; all < 2; ++all) {
         test_multi_header_keys(CUI_KEY_ENTER, all, false);
