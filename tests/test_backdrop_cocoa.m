@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"   /* main skips it all before macOS 10.14 */
 
 static int g_checks, g_failed;
 #define CHECK(c) do { g_checks++; if (!(c)) { g_failed++; printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
