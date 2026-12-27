@@ -1662,7 +1662,7 @@ cui_carousel(ui, "tour", 4, &slide, .height = 200, .auto_advance = 6) {
 }
 ```
 
-Drag or flick between slides, scroll sideways, use the arrow buttons, the dots or the arrow keys. The track settles on a spring. `auto_advance` moves on every few seconds, except while hovered; `loop` wraps around.
+Drag or flick between slides, scroll sideways, use the arrow buttons, the dots or the arrow keys. One sideways swipe on a trackpad turns one slide, however long it is, and a vertical scroll goes on to the page. The track settles on a spring. `auto_advance` moves on every few seconds, except while hovered; `loop` wraps around.
 
 `slide` is your `int`, the index of the slide in view. The carousel reads and writes it, keeps it between 0 and `count` - 1, and glides to a value you set from code. The block must build all `count` slides on every frame, each inside `cui_carousel_slide`: slides out of view are clipped, not skipped. `height` is in points (220) and `gap` is the space between slides (12). `auto_advance` is in seconds; after the last slide it starts again at the first, even without `loop`.
 

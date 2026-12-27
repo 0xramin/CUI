@@ -477,9 +477,10 @@ typedef char cui__hit_flags_above_node_flags[(unsigned)CUI_HIT_WHEEL_UP > (unsig
 
 /* For the wheel's x alone; y goes on to the page. Components set them on their node. */
 enum {
-    CUI_HIT_SWIPE   = 1 << 24,   /* a row that slides sideways */
-    CUI_HIT_WHEEL_X = 1 << 25    /* takes x itself while hovered, such as a carousel: a swipe row around it does not */
+    CUI_HIT_SWIPE   = 1 << 24,   /* slides sideways: a swipe row, a carousel */
+    CUI_HIT_WHEEL_X = 1 << 25    /* takes x itself while hovered, such as a ruler: a swipe row or a carousel around it does not */
 };
+#define CUI__SCROLL_PAUSE 0.14   /* a wheel that rests this many seconds ended its swipe; fingers tell when they lift */
 
 /* A vertical delta reserved for one hit while the normal route handles X. */
 enum { CUI__VERTICAL_WHEEL_STATE = 0x57484559u };
@@ -677,13 +678,13 @@ struct cui_ctx {
     struct {                        /* cui_input_scroll_phase */
         cui_scroll_phase phase;
         cui_vec2 way;               /* how far the fingers scrolled since they came down, in lines, until that decides */
-        cui_vec2 held;              /* what of that nothing has got yet: a row under the pointer may take it */
-        bool decided;               /* the direction is known: only that moment gives them to a row */
-        bool passed;                /* something else got the first of them: no row takes the rest */
-        bool claimed;               /* in this frame a row took them: one swipe begins */
+        cui_vec2 held;              /* what of that nothing has got yet: a row or a carousel under the pointer may take it */
+        bool decided;               /* the direction is known: only that moment gives them to a row or a carousel */
+        bool passed;                /* something else got the first of them: no row or carousel takes the rest */
+        bool claimed;               /* in this frame a row or a carousel took them: one swipe begins */
         uint64_t lift;              /* the frame that sees the fingers lift before they decided: way has all they did */
-        cui_id owner;               /* the swipe row they move: until they come down again nothing else scrolls */
-        cui_id cancelled;           /* the row whose swipe the system took away before this frame */
+        cui_id owner;               /* the swipe row or carousel they move: until they come down again nothing else scrolls */
+        cui_id cancelled;           /* the row or carousel whose swipe the system took away before this frame */
     } trackpad;
 
     /* theme */

@@ -3196,7 +3196,7 @@ static void test_swipe_neighbors(void) {
     run(ui, build_swipe_mark, &a, 3);
     cui_input_mouse_move(ui, a.row.x + a.row.w - 150, a.row.y + a.row.h / 2);
     run(ui, build_swipe_mark, &a, 2);
-    cui_input_scroll(ui, 1, 0);
+    cui_input_scroll(ui, -1, 0);
     run(ui, build_swipe_mark, &a, 2);
     CHECK(slide == 1);
     CHECK_NEAR(swipe_offset(ui, &a), 0, 0.01);
@@ -3579,13 +3579,13 @@ static void test_swipe_reserved(void) {
         b = (swipe_among_ctx){ .slide = 1, .value = 50 };
         ui = new_ctx();
         run(ui, build_swipe_among, &b, 3);
-        const cui_vec2 p = center(rect_of(ui, b.photos));
-        cui_input_mouse_move(ui, p.x, 20);
+        const cui_vec2 p = center(rect_of(ui, b.tape));
+        cui_input_mouse_move(ui, p.x, p.y);
         run(ui, build_swipe_among, &b, 1);
         cui_input_scroll_phase(ui, CUI_SCROLL_FINGERS);
         cui_input_scroll(ui, -2 / 44.0f, 0);
         run(ui, build_swipe_among, &b, 1);
-        CHECK(b.slide != 1);
+        CHECK(b.value != 50);
         cui_input_mouse_move(ui, b.row.x + b.row.w - 20, b.row.y + b.row.h / 2);
         cui_input_scroll(ui, (flick ? -60 : -4) / 44.0f, 0);
         if (flick) cui_input_scroll_phase(ui, CUI_SCROLL_MOMENTUM);
@@ -15633,6 +15633,80 @@ static void test_carousel_controls(void) {
     cui_destroy(ui);
 }
 
+typedef struct { int slide; bool wide; double advance; cui_rect rect; } car_swipe_ctx;
+
+/** Five slides, each with a box wider than the slide if asked. */
+static void build_car_swipe(cui_ctx *ui, void *user) {
+    car_swipe_ctx *c = user;
+    cui_column(ui, .pad = 20, .width = CUI_FILL) {
+        cui_carousel(ui, "car", 5, &c->slide, .height = 200, .auto_advance = (float)c->advance) {
+            for (int k = 0; k < 5; k++) cui_carousel_slide(ui) {
+                if (c->wide) cui_scroll(ui, "wide", .horizontal = true, .width = CUI_FILL, .height = CUI_PX(180)) cui_box(ui, .width = CUI_PX(3000), .height = CUI_PX(50)) {}
+            }
+        }
+        c->rect = cui_last_rect(ui);
+    }
+}
+static void car_swipe(cui_ctx *ui, car_swipe_ctx *c, float dx, float dy, int events) {
+    for (int k = 0; k < events; k++) { cui_input_scroll(ui, dx, dy); run(ui, build_car_swipe, c, 1); }
+}
+static void test_carousel_scroll(void) {
+    printf("carousel: one sideways swipe turns one slide, the way the fingers go\n");
+    car_swipe_ctx c = { .slide = 1 };
+    cui_ctx *ui = new_ctx();
+    run(ui, build_car_swipe, &c, 3);
+    const cui_vec2 p = center(c.rect);
+    cui_input_mouse_move(ui, p.x, p.y);
+    run(ui, build_car_swipe, &c, 2);
+    /* a vertical scroll drifts sideways, and turns nothing */
+    static const cui_scroll_phase phases[] = { CUI_SCROLL_WHEEL, CUI_SCROLL_FINGERS };
+    for (int i = 0; i < 2; i++) {
+        cui_input_scroll_phase(ui, phases[i]);
+        car_swipe(ui, &c, 0.02f, -0.3f, 3);
+        CHECK(c.slide == 1);
+    }
+    car_swipe(ui, &c, 0.3f, -0.1f, 2);   /* these fingers went down: it stays so until they lift */
+    CHECK(c.slide == 1);
+    /* a wheel, or a trackpad that does not tell its phases: a swipe ends with a pause */
+    cui_input_scroll_phase(ui, CUI_SCROLL_WHEEL);
+    car_swipe(ui, &c, -0.5f, 0, 8);
+    CHECK(c.slide == 2);
+    run(ui, build_car_swipe, &c, 15);
+    car_swipe(ui, &c, 0.5f, 0, 8);
+    CHECK(c.slide == 1);
+    /* fingers: it ends when they lift, not when they rest, and the momentum turns nothing */
+    cui_input_scroll_phase(ui, CUI_SCROLL_FINGERS);
+    car_swipe(ui, &c, -0.5f, 0, 8);
+    run(ui, build_car_swipe, &c, 15);
+    car_swipe(ui, &c, -0.5f, 0, 8);
+    CHECK(c.slide == 2);
+    cui_input_scroll_phase(ui, CUI_SCROLL_MOMENTUM);
+    car_swipe(ui, &c, -0.5f, 0, 8);
+    CHECK(c.slide == 2);
+    cui_input_scroll_phase(ui, CUI_SCROLL_FINGERS);
+    car_swipe(ui, &c, -0.5f, 0, 8);
+    CHECK(c.slide == 3);
+    /* also when they lift before a frame saw them */
+    cui_input_scroll_phase(ui, CUI_SCROLL_WHEEL);
+    cui_input_scroll_phase(ui, CUI_SCROLL_FINGERS);
+    cui_input_scroll(ui, 1, 0);
+    cui_input_scroll_phase(ui, CUI_SCROLL_MOMENTUM);
+    run(ui, build_car_swipe, &c, 1);
+    CHECK(c.slide == 2);
+    cui_destroy(ui);
+    /* a wide box on the slide scrolls itself, also when the second step of the fingers leans down */
+    c = (car_swipe_ctx){ .slide = 1, .wide = true };
+    ui = new_ctx();
+    cui_input_mouse_move(ui, p.x, p.y);
+    run(ui, build_car_swipe, &c, 3);
+    cui_input_scroll_phase(ui, CUI_SCROLL_FINGERS);
+    car_swipe(ui, &c, -0.07f, 0, 1);
+    car_swipe(ui, &c, -0.02f, -0.05f, 1);
+    car_swipe(ui, &c, -0.3f, 0, 3);
+    CHECK(c.slide == 1);
+    cui_destroy(ui);
+}
+
 /* ---- wheel areas inside a moved node ---- */
 /* The slides of a carousel and the content of an opened swipe row are drawn away from where the row they
  * sit in begins; a wheel area must be where the component is drawn. The swipe row draws its content with a
@@ -17214,6 +17288,7 @@ int main(void) {
     test_tour();
     test_photo();
     test_carousel_controls();
+    test_carousel_scroll();
     test_wheel_in_moved_node();
     test_files();
     test_fs_list_full_names();

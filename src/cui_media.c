@@ -11,7 +11,7 @@ typedef struct {
     cui_spring pos;
     bool dragging, init;
     float press_x, start, vel, last_x;
-    double last_t, last_change;
+    double last_t, last_change, last_scroll;
     float hover;
     cui_spring dot[64];
 } cui__car_state;
@@ -45,7 +45,7 @@ bool cui_carousel_begin(cui_ctx *ui, const char *id_str, int count, int *index, 
     b->st = st;
     if (*index < 0) *index = 0;
     if (*index >= b->count) *index = b->count > 0 ? b->count - 1 : 0;
-    if (!st->init) { st->pos.x = (float)*index; st->last_change = ui->time; st->init = true; }
+    if (!st->init) { st->pos.x = (float)*index; st->last_change = ui->time; st->last_scroll = -1; st->init = true; }
     cui_rect vr = cui__prev_rect(ui, b->vid);
     float gap = o->gap > 0 ? o->gap : 12;
     float sw = vr.w > 0 ? vr.w : 600;
@@ -73,8 +73,11 @@ bool cui_carousel_begin(cui_ctx *ui, const char *id_str, int count, int *index, 
             if (target == *index && fabsf(st->vel) > 1.2f) target += st->vel > 0 ? 1 : -1;
         }
     }
-    if (r.hovered && ui->scroll_dx != 0 && !st->dragging && !ui->trackpad.owner) {   /* a row keeps its swipe, wherever the pointer goes */
-        target += ui->scroll_dx > 0 ? 1 : -1;
+    if (ui->scroll_target == b->vid && ui->scroll_dx != 0 && !st->dragging && !cui_is_disabled(ui)) {   /* not for the drift of a vertical scroll */
+        /* a swipe turns one slide, however long it is: fingers until they lift, a wheel until it pauses */
+        bool begins = ui->trackpad.phase == CUI_SCROLL_WHEEL ? ui->time - st->last_scroll > CUI__SCROLL_PAUSE : ui->trackpad.claimed;
+        if (begins) target += ui->scroll_dx > 0 ? -1 : 1;
+        st->last_scroll = ui->time;
         ui->scroll_dx = 0;
     }
     if (ui->focus == b->vid) {
@@ -100,7 +103,7 @@ bool cui_carousel_begin(cui_ctx *ui, const char *id_str, int count, int *index, 
     vn->flags |= CUI_NF_CLIP;
     vn->radius = CUI_CORNERS(ui->theme.radius_panel);
     cui__mark_interactive(ui, view, CUI_IF_FOCUSABLE | CUI_IF_DRAG);
-    if (!cui_is_disabled(ui)) ui->nodes[view].flags |= CUI_HIT_WHEEL_X;
+    if (b->count > 1 && !cui_is_disabled(ui)) ui->nodes[view].flags |= CUI_HIT_SWIPE;
     if (r.hovered) cui__set_cursor(ui, st->dragging ? CUI_CURSOR_MOVE : CUI_CURSOR_ARROW);
     cui__open(ui, view);
     /* the track of slides is a layer inside the clipped view: it never sets the view's minimum

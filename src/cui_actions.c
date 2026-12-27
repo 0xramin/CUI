@@ -819,7 +819,7 @@ static void cui__swipe_scroll(cui_ctx *ui, cui__swipe *s) {
     }
     if (st->mode != CUI__SWIPE_SCROLL) return;
     /* the fingers hold the row until they lift; a wheel only stops coming */
-    if (ui->trackpad.owner ? ui->trackpad.owner != s->id || ui->trackpad.phase != CUI_SCROLL_FINGERS : ui->time - st->last_scroll > 0.14) {
+    if (ui->trackpad.owner ? ui->trackpad.owner != s->id || ui->trackpad.phase != CUI_SCROLL_FINGERS : ui->time - st->last_scroll > CUI__SCROLL_PAUSE) {
         cui__swipe_release(ui, s);
         return;
     }
