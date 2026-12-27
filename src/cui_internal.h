@@ -424,6 +424,7 @@ void cui__paint_add_hit(cui_ctx *ui, cui_id id, cui_rect r, uint32_t flags);
 void cui__paint_wheel_hit(cui_ctx *ui, cui_id id, cui_rect r);
 /* The screen pointer in the layout space of wheel area `id`, using its last paint transform. */
 cui_vec2 cui__wheel_point(cui_ctx *ui, cui_id id);
+bool cui__pointer_outside(cui_ctx *ui);   /* of the window: it left, or a drag is followed beyond the edge */
 /* A horizontal-time chart supplies the default for its hovered region. */
 typedef enum { CUI__CHART_ROWS, CUI__CHART_PAN, CUI__CHART_ZOOM } cui__chart_action;
 cui__chart_action cui__chart_wheel(cui_ctx *ui, bool rows);
@@ -473,6 +474,12 @@ typedef struct { cui_id id, layer; cui__focus_scope scope; bool component_input;
  * They share cui_hit.flags with the CUI_NF_* node flags, so they sit above all of them. */
 enum { CUI_HIT_WHEEL_UP = 1 << 20, CUI_HIT_WHEEL_DOWN = 1 << 21 };
 typedef char cui__hit_flags_above_node_flags[(unsigned)CUI_HIT_WHEEL_UP > (unsigned)CUI_NF_OVERLAY ? 1 : -1];
+
+/* For the wheel's x alone; y goes on to the page. Components set them on their node. */
+enum {
+    CUI_HIT_SWIPE   = 1 << 24,   /* a row that slides sideways */
+    CUI_HIT_WHEEL_X = 1 << 25    /* takes x itself while hovered, such as a carousel: a swipe row around it does not */
+};
 
 /* A vertical delta reserved for one hit while the normal route handles X. */
 enum { CUI__VERTICAL_WHEEL_STATE = 0x57484559u };
@@ -642,6 +649,7 @@ struct cui_ctx {
     int mlater_n[3];
     struct { float x, y; bool inside, waits; } mouse_next;   /* where the pointer went since a release that no frame has seen */
     float press_x, press_y, release_x, release_y;   /* where the left button was last pressed and released */
+    bool release_outside;                           /* and whether that was outside the window */
     int click_count;
     double last_click_time;
     float last_click_x, last_click_y;
@@ -666,6 +674,17 @@ struct cui_ctx {
     char text_in[256]; int text_in_len;
     bool window_focused;
     bool input_this_frame;
+    struct {                        /* cui_input_scroll_phase */
+        cui_scroll_phase phase;
+        cui_vec2 way;               /* how far the fingers scrolled since they came down, in lines, until that decides */
+        cui_vec2 held;              /* what of that nothing has got yet: a row under the pointer may take it */
+        bool decided;               /* the direction is known: only that moment gives them to a row */
+        bool passed;                /* something else got the first of them: no row takes the rest */
+        bool claimed;               /* in this frame a row took them: one swipe begins */
+        uint64_t lift;              /* the frame that sees the fingers lift before they decided: way has all they did */
+        cui_id owner;               /* the swipe row they move: until they come down again nothing else scrolls */
+        cui_id cancelled;           /* the row whose swipe the system took away before this frame */
+    } trackpad;
 
     /* theme */
     cui_theme theme;
@@ -745,6 +764,7 @@ struct cui_ctx {
     struct {
         struct cui_table_build *table; int table_depth;   /* tables nest: depth counts them */
         const cui_vec2 *screen_pointer; /* outermost saved pointer while node content remaps mouse input */
+        float zoom;                     /* scale of that content on the screen, 1 outside it */
         struct cui_split_build *split;
         struct cui_reorder_build *reorder;
         struct cui_swipe_build *swipe;

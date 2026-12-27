@@ -163,7 +163,12 @@ static cui_key cui__mac_key(NSEvent *e) {
 - (void)scrollWheel:(NSEvent *)e {
     float dx = (float)e.scrollingDeltaX, dy = (float)e.scrollingDeltaY;
     if (e.hasPreciseScrollingDeltas) { dx /= 44.0f; dy /= 44.0f; }
+    /* the event of the lift itself still belongs to the fingers */
+    const bool lift = (e.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) != 0;
+    cui_input_scroll_phase(self.app->ui, e.momentumPhase != NSEventPhaseNone ? CUI_SCROLL_MOMENTUM
+                                         : e.phase != NSEventPhaseNone ? CUI_SCROLL_FINGERS : CUI_SCROLL_WHEEL);
     cui_input_scroll(self.app->ui, dx, dy);
+    if (lift) cui_input_scroll_phase(self.app->ui, e.phase & NSEventPhaseCancelled ? CUI_SCROLL_CANCELLED : CUI_SCROLL_MOMENTUM);
 }
 
 - (void)cursorUpdate:(NSEvent *)e { (void)e; }

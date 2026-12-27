@@ -575,6 +575,7 @@ static void cui__pointer_away(cui_ctx *ui) {
 void cui_input_mouse_leave(cui_ctx *ui) {
     const cui_input_event event = { .kind = CUI_INPUT_MOUSE_LEAVE };
     if (cui__input_handled(ui, &event)) return;
+    ui->trackpad.held = (cui_vec2){ 0, 0 };   /* held back for what was under the pointer, not for where it comes back */
     cui__poke(ui);
     const bool moved = ui->mouse_next.waits;
     if (cui__pointer_waits(ui, moved ? ui->mouse_next.x : ui->mx, moved ? ui->mouse_next.y : ui->my, false)) return;
@@ -595,6 +596,17 @@ static void cui__flush_clicks(cui_ctx *ui) {
     ui->last_click_y = ui->pending_clicks.last_y;
     ui->pending_clicks.count = 0;
     ui->pending_clicks.restarted = false;
+}
+
+bool cui__pointer_outside(cui_ctx *ui) {
+    cui_vec2 p = ui->building.screen_pointer ? *ui->building.screen_pointer : (cui_vec2){ ui->mx, ui->my };
+    return !ui->mouse_inside || p.x < 0 || p.y < 0 || p.x >= ui->vw || p.y >= ui->vh;
+}
+
+static void cui__release_left(cui_ctx *ui) {
+    ui->release_x = ui->mx; ui->release_y = ui->my;
+    ui->release_away = !ui->mouse_inside;
+    ui->release_outside = cui__pointer_outside(ui);
 }
 
 static void cui__mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
@@ -621,10 +633,9 @@ static void cui__mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
             if (ui->in_frame) cui__flush_clicks(ui);
         }
     }
-    if (!down && ui->mdown[b] && b == CUI_MOUSE_LEFT) ui->release_away = !ui->mouse_inside;
     if (!down && ui->mdown[b]) {
         ui->mreleased[b] = true;
-        if (b == CUI_MOUSE_LEFT) { ui->release_x = ui->mx; ui->release_y = ui->my; }
+        if (b == CUI_MOUSE_LEFT) cui__release_left(ui);
     }
     if (!down && ui->mdown[b] && ui->mpressed[b]) {
         /* a tap on a trackpad is over before a frame: what follows the held button must see it held once */
@@ -683,10 +694,30 @@ void cui_input_mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
     else cui__mouse_button(ui, b, down);
 }
 
+void cui_input_scroll_phase(cui_ctx *ui, cui_scroll_phase phase) {
+    const cui_input_event event = { .kind = CUI_INPUT_SCROLL_PHASE, .phase = phase };
+    if (cui__input_handled(ui, &event)) return;
+    if (phase == ui->trackpad.phase) return;
+    if (phase == CUI_SCROLL_CANCELLED) {
+        ui->trackpad.cancelled = ui->trackpad.owner;
+        phase = CUI_SCROLL_MOMENTUM;
+    } else if (phase == CUI_SCROLL_MOMENTUM && ui->trackpad.phase == CUI_SCROLL_FINGERS && !ui->trackpad.decided) {
+        ui->trackpad.way.x += ui->scroll_dx; ui->trackpad.way.y += ui->scroll_dy;   /* a flick can be over before a frame saw it */
+        ui->trackpad.lift = ui->frame + 1;
+    }
+    if (phase != CUI_SCROLL_MOMENTUM) { ui->trackpad.owner = 0; ui->trackpad.way = (cui_vec2){ 0, 0 }; ui->trackpad.decided = ui->trackpad.passed = false; }
+    ui->trackpad.phase = phase;
+    cui__poke(ui);
+}
+
 void cui_input_scroll(cui_ctx *ui, float dx, float dy) {
     const cui_input_event event = { .kind = CUI_INPUT_SCROLL, .delta = {dx, dy} };
     if (cui__input_handled(ui, &event)) return;
     ui->mods_held = true;
+    if (ui->trackpad.owner) {
+        if (ui->trackpad.phase == CUI_SCROLL_MOMENTUM) return;   /* the row settles by itself */
+        dy = 0;
+    }
     ui->scroll_dx += dx;
     ui->scroll_dy += dy;
     cui__poke(ui);
@@ -853,11 +884,10 @@ void cui_input_focus(cui_ctx *ui, bool focused) {
     if (cui__input_handled(ui, &event)) return;
     ui->window_focused = focused;
     if (!focused) {
-        if (ui->mdown[CUI_MOUSE_LEFT]) ui->release_away = !ui->mouse_inside;
         memset(ui->kdown, 0, sizeof ui->kdown);
         memset(ui->component_input.blocked_keys, 0, sizeof ui->component_input.blocked_keys);
         /* a held left button counts as released where the pointer was last seen */
-        if (ui->mdown[CUI_MOUSE_LEFT]) { ui->release_x = ui->mx; ui->release_y = ui->my; }
+        if (ui->mdown[CUI_MOUSE_LEFT]) cui__release_left(ui);
         for (int i = 0; i < 3; i++) { if (ui->mdown[i]) ui->mreleased[i] = true; ui->mdown[i] = false; }
         ui->mods_held = false;
         ui->mods = ui->mods_next = 0;
@@ -943,24 +973,52 @@ float cui__take_vertical_wheel(cui_ctx *ui, cui_id id) {
     return delta;
 }
 
+/** Whether this scroll goes sideways, so a row may take it. A wheel tells with each event. Fingers tell once, by
+ * the first few points together: they often come down with a point the other way. */
+static bool cui__scroll_swipes(cui_ctx *ui) {
+    if (ui->trackpad.phase == CUI_SCROLL_WHEEL) return fabsf(ui->scroll_dx) > fabsf(ui->scroll_dy);
+    const bool lifted = ui->trackpad.phase == CUI_SCROLL_MOMENTUM;
+    if (ui->trackpad.decided || (lifted && ui->trackpad.lift != ui->frame)) return false;
+    cui_vec2 *way = &ui->trackpad.way;
+    if (!lifted) { way->x += ui->scroll_dx; way->y += ui->scroll_dy; }
+    ui->trackpad.decided = fabsf(way->x) + fabsf(way->y) > 0.1f;
+    return ui->trackpad.decided && fabsf(way->x) > fabsf(way->y);
+}
+
 /** Resolve pointer hits against the previous layout, and choose the deepest compatible wheel target
  * before any widget is built. */
 static void cui__compute_hot(cui_ctx *ui) {
     ui->hot = 0; ui->hot_layer = 0; ui->scroll_target = 0;
     if (!ui->mouse_inside) return;
     bool found_hot = false, fits = false;
+    if (ui->trackpad.owner && ui->scroll_dx != 0) { ui->scroll_target = ui->trackpad.owner; fits = true; }   /* also when the row slid from under the pointer */
+    ui->trackpad.claimed = false;
     /* the wheel goes to the innermost scroll area that can move that way, so a
      * sideways strip (tabs, a board) inside a page does not swallow the page scroll */
     bool shift = (ui->mods & CUI_MOD_SHIFT) != 0;
+    bool swipes = cui__scroll_swipes(ui);
+    /* until the direction is known a row under the pointer holds the scroll back, and nothing behind it moves */
+    bool waits = ui->trackpad.phase == CUI_SCROLL_FINGERS && !ui->trackpad.decided;
+    const bool passed = ui->trackpad.passed;
+    ui->trackpad.passed |= waits && (ui->trackpad.way.x != 0 || ui->trackpad.way.y != 0);   /* unless a row holds them back */
+    ui->scroll_dx += ui->trackpad.held.x; ui->scroll_dy += ui->trackpad.held.y;
+    ui->trackpad.held = (cui_vec2){ 0, 0 };
     /* by the larger axis: a trackpad's vertical swipe drifts a little sideways, and that drift
      * must not hand the swipe to a code block or other sideways strip under the pointer */
-    bool want_x = (ui->scroll_dx != 0 && fabsf(ui->scroll_dx) >= fabsf(ui->scroll_dy)) || (shift && ui->scroll_dy != 0);
+    bool want_x = swipes || (ui->scroll_dx != 0 && fabsf(ui->scroll_dx) >= fabsf(ui->scroll_dy)) || (shift && ui->scroll_dy != 0);
     bool want_y = ui->scroll_dy != 0 && !want_x;
     uint32_t wheel = !shift && ui->scroll_dy != 0
         ? (ui->scroll_dy > 0 ? CUI_HIT_WHEEL_UP : CUI_HIT_WHEEL_DOWN) : 0;
     for (int i = ui->prev_hit_count - 1; i >= 0; i--) {
         cui_hit *h = &ui->prev_hits[i];
         if (!cui__rect_contains(h->rect, ui->mx, ui->my)) continue;
+        if (h->flags & CUI_HIT_WHEEL_X) swipes = waits = false;
+        /* the row under the pointer, not one below a popover */
+        if (!fits && (swipes || waits) && !passed && (h->flags & CUI_HIT_SWIPE) && found_hot && h->layer == ui->hot_layer) {
+            ui->scroll_target = h->id; fits = true;
+            if (waits) { ui->trackpad.passed = false; ui->trackpad.held = (cui_vec2){ ui->scroll_dx, ui->scroll_dy }; ui->scroll_dx = ui->scroll_dy = 0; }
+            else if (ui->trackpad.phase != CUI_SCROLL_WHEEL) { ui->trackpad.owner = h->id; ui->trackpad.claimed = true; ui->scroll_dx = ui->trackpad.way.x; }
+        }
         if (!fits && (h->flags & wheel)) {
             if (want_x) {
                 /* The enclosing scroll view builds first and must see only X. */
@@ -1246,6 +1304,7 @@ void cui_begin_frame(cui_ctx *ui, float dt) {
 
     cui__trim_buffers(ui);   /* before anything of this frame is in them */
     ui->building.screen_pointer = NULL;   /* saved positions belong to the previous frame */
+    ui->building.zoom = 1;
     cui__frame_arena_reset(ui);
 
     /* swap hit lists and focus order */
@@ -1327,6 +1386,7 @@ void cui_end_frame(cui_ctx *ui) {
     cui__pointer_away(ui);
     for (int i = 0; i < CUI_TOUCH_MAX; i++) { ui->tpressed[i] = false; ui->treleased[i] = false; }
     ui->scroll_dx = ui->scroll_dy = 0;
+    ui->trackpad.cancelled = 0;
     memset(ui->kpressed, 0, sizeof ui->kpressed);
     for (int i = 0; i < 3; i++) {
         const bool late = ui->mrelease_next[i] && ui->mdown[i];   /* not down: the window lost the focus meanwhile */

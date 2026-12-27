@@ -154,7 +154,20 @@ cui_text(ui, "Quarterly report", .width = CUI_FILL);
 int action = cui_swipe_item_end(ui);   /* 0 = left action 0, 100 + i = right action i, -1 = none */
 ```
 
-Drag a row sideways, or swipe with two fingers on a trackpad. Past half the reveal width it snaps open; past 60% of the row it fires the first action on that side. Click the row or anywhere else to close it.
+Drag a row sideways, or swipe with two fingers on a trackpad: the row follows, and settles when you let go. Past half the reveal width, or with a flick, it opens; past 60% of the row, and past 120% of the reveal width where that is more, it fires the first action on that side, which takes over the other actions and turns solid while letting go would run it. A drag, or a click on an action, that ends outside the window runs nothing. Click the row or anywhere else, swipe it back, or swipe another row on a trackpad to close it.
+
+On a trackpad the row knows that you let go when the window backend tells it with `cui_input_scroll_phase` (see [Input reference](integration.md#input-reference)), as the macOS one does. Without it the row settles once the scrolling pauses for 0.14 seconds, also while the fingers are still down.
+
+The actions of a side are as wide as the widest of them needs, and fill the uncovered part of the row up to its edges. Together they take at most three quarters of the row, so in a narrow row long labels can be cut off. For a list whose actions reach the frame, put the rows in a box that clips and has no padding, with a line between them; in a padded panel, such as a card, the rows get rounded corners instead.
+
+```c
+cui_column(ui, .width = CUI_FILL, .bg = CUI_COLOR_SURFACE, .border = 1, .radius = 10, .clip = true) {
+    for (int i = 0; i < count; i++) {
+        if (i) cui_separator(ui);
+        message_row(ui, &messages[i]);   /* cui_swipe_item_begin ... cui_swipe_item_end */
+    }
+}
+```
 
 `cui_swipe_item_end` returns the action on the frame it is chosen: `i` for item `i` of the `left` array, `100 + i` for item `i` of the `right` array, and -1 otherwise. The `left` actions wait behind the left edge and show when the row is dragged to the right. Pass `NULL` and 0 for a side with no actions. The open position is kept under `id`, so give every row its own, such as the id of its record.
 

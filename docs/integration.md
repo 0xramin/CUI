@@ -50,6 +50,7 @@ An idle CUI app costs nothing: with no input and nothing animating, `cui_needs_r
 | `cui_input_mouse_button(ui, button, down)` | `CUI_MOUSE_LEFT`, `RIGHT`, `MIDDLE`. A press and a release before the same frame, as a tap on a trackpad does, click in that frame: the button counts as held in it and as released in the next one, and a press after that waits for the frame that sees this release. The pointer waits there as well, so a click counts where the button went up, wherever the pointer goes before the frame |
 | `cui_input_mouse_leave(ui)` | The pointer left the window. While a mouse button is held it stays where it was, so what it drags does not jump; the release then ends the drag, and clicks and drops nothing |
 | `cui_input_scroll(ui, dx, dy)` | In lines. Positive `dy` is the wheel moving up, toward the top of the content. Trackpads: pixels / 44 |
+| `cui_input_scroll_phase(ui, phase)` | Optional, before `cui_input_scroll`: `CUI_SCROLL_FINGERS` while fingers are on a trackpad, `CUI_SCROLL_MOMENTUM` once they lift, `CUI_SCROLL_CANCELLED` when the system took the gesture away, `CUI_SCROLL_WHEEL` (the default) for a wheel. Swipe rows then settle when the fingers lift, not when they pause |
 | `cui_input_key(ui, key, down, mods)` | `CUI_KEY_*` and `CUI_MOD_SHIFT`, `CTRL`, `ALT`, `SUPER`. Send key repeats as additional presses |
 | `cui_input_text(ui, utf8)` | Typed characters after keyboard layout and IME processing. ASCII control characters (below 32, and 127) are left out: send Enter, Tab and the like with `cui_input_key` |
 | `cui_input_focus(ui, focused)` | Window focus changes |
@@ -57,14 +58,15 @@ An idle CUI app costs nothing: with no input and nothing animating, `cui_needs_r
 ### Component input
 
 `cui_set_input_hook` delivers events synchronously before CUI batches them.
-An observer can handle pointer motion, buttons, scrolling and focus changes
+An observer can handle pointer motion, buttons, scrolling with its phases
+(`CUI_INPUT_SCROLL_PHASE`) and focus changes
 while returning false so CUI controls still receive the same input. A hook
 that returns true owns delivery. Copy any text kept beyond the callback.
 Text events hold no ASCII control characters, so read Enter, Tab, Backspace,
 Escape and Delete from their key events.
 
 A host that queues input can replay its pointer events through the normal
-entry points. For key, text and focus events, call `cui_dispatch_input` after
+entry points, scroll phases in their order between the scroll events. For key, text and focus events, call `cui_dispatch_input` after
 `cui_begin_frame` and before submitting components. A route can handle an
 event or let CUI apply its default action. Unregister capture during replay.
 Submit a [focusable canvas](custom-components.md#keyboard-focus) with

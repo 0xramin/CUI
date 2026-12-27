@@ -39,7 +39,7 @@ typedef struct {
 typedef struct { float x, y, s, bx, by; bool valid; cui_rect rect; } cui__nc_minimap;
 
 /* the pointer kept while hosted content builds in its own unscaled space */
-typedef struct { float sx, sy; cui_vec2 saved_pointer; float saved_pmx, saved_pmy; cui_vec2 saved_press, saved_release; } cui__nc_host;
+typedef struct { float sx, sy; cui_vec2 saved_pointer; float saved_pmx, saved_pmy; cui_vec2 saved_press, saved_release; float saved_zoom; } cui__nc_host;
 
 /* the card nodes built this frame and whether each paints raised (frame memory) */
 typedef struct { int *idx; bool *raise; int n, cap; } cui__nc_cards;
@@ -164,6 +164,7 @@ static void cui__nc_host_begin(cui_ctx *ui, cui__nc_host *h, float sx, float sy,
     h->saved_pointer = cui_mouse_pos(ui);
     if (!ui->building.screen_pointer) ui->building.screen_pointer = &h->saved_pointer;
     h->saved_pmx = ui->pmx; h->saved_pmy = ui->pmy;
+    h->saved_zoom = ui->building.zoom; ui->building.zoom *= z;
     h->saved_press = (cui_vec2){ ui->press_x, ui->press_y }; h->saved_release = (cui_vec2){ ui->release_x, ui->release_y };
     ui->mx = sx + (ui->mx - sx) / z; ui->my = sy + (ui->my - sy) / z;
     ui->pmx = sx + (ui->pmx - sx) / z; ui->pmy = sy + (ui->pmy - sy) / z;
@@ -173,6 +174,7 @@ static void cui__nc_host_begin(cui_ctx *ui, cui__nc_host *h, float sx, float sy,
 
 static void cui__nc_host_end(cui_ctx *ui, cui__nc_host *h) {
     if (ui->building.screen_pointer == &h->saved_pointer) ui->building.screen_pointer = NULL;
+    ui->building.zoom = h->saved_zoom;
     ui->mx = h->saved_pointer.x; ui->my = h->saved_pointer.y; ui->pmx = h->saved_pmx; ui->pmy = h->saved_pmy;
     ui->press_x = h->saved_press.x; ui->press_y = h->saved_press.y; ui->release_x = h->saved_release.x; ui->release_y = h->saved_release.y;
 }

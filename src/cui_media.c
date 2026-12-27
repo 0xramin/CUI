@@ -73,7 +73,7 @@ bool cui_carousel_begin(cui_ctx *ui, const char *id_str, int count, int *index, 
             if (target == *index && fabsf(st->vel) > 1.2f) target += st->vel > 0 ? 1 : -1;
         }
     }
-    if (r.hovered && ui->scroll_dx != 0 && !st->dragging) {
+    if (r.hovered && ui->scroll_dx != 0 && !st->dragging && !ui->trackpad.owner) {   /* a row keeps its swipe, wherever the pointer goes */
         target += ui->scroll_dx > 0 ? 1 : -1;
         ui->scroll_dx = 0;
     }
@@ -100,6 +100,7 @@ bool cui_carousel_begin(cui_ctx *ui, const char *id_str, int count, int *index, 
     vn->flags |= CUI_NF_CLIP;
     vn->radius = CUI_CORNERS(ui->theme.radius_panel);
     cui__mark_interactive(ui, view, CUI_IF_FOCUSABLE | CUI_IF_DRAG);
+    if (!cui_is_disabled(ui)) ui->nodes[view].flags |= CUI_HIT_WHEEL_X;
     if (r.hovered) cui__set_cursor(ui, st->dragging ? CUI_CURSOR_MOVE : CUI_CURSOR_ARROW);
     cui__open(ui, view);
     /* the track of slides is a layer inside the clipped view: it never sets the view's minimum

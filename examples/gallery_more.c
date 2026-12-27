@@ -84,11 +84,12 @@ static void page_actions(cui_ctx *ui) {
     }
 
     section(ui, "Swipe actions", "Drag a row sideways or swipe with two fingers.");
-    cui_card(ui, .pad = 6, .gap = 6) {
+    cui_column(ui, .width = CUI_FILL, .bg = CUI_COLOR_SURFACE, .border = 1, .radius = 10, .clip = true) {
         static const cui_swipe_action left[] = { { CUI_ICON_CHECK, "Done", CUI_TONE_SUCCESS } };
         static const cui_swipe_action right[] = { { CUI_ICON_ARCHIVE, "Archive", CUI_TONE_INFO }, { CUI_ICON_TRASH_2, "Delete", CUI_TONE_DANGER } };
         static const char *titles[] = { "Review the design tokens", "Reply to Jonas about the release", "Book the offsite venue" };
         for (int i = 0; i < 3; i++) {
+            if (i) cui_separator(ui);
             cui_push_id_int(ui, i);
             cui_swipe_item_begin(ui, "row", left, 1, right, 2);
             cui_icon(ui, CUI_ICON_CIRCLE, 16, CUI_COLOR_TEXT_MUTED);
