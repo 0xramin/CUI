@@ -1558,8 +1558,10 @@ CUI_API int cui_speed_dial_ex(cui_ctx *ui, const char *id, const cui_speed_actio
 
 /* Theme switcher: light, dark and (optionally) system, as a compact icon
  * segmented control. mode is 0 light, 1 dark, 2 system. Light and dark are
- * applied for you; for system call cui_set_theme with the OS setting.
- * Returns true when mode changed. */
+ * applied for you, and mode follows a theme that is set elsewhere. System is
+ * yours to apply: when this returns true, as it does when another one is
+ * chosen, call cui_app_follow_system_theme(app, mode == 2); NULL is the
+ * running app, enough while there is only one. */
 CUI_API bool cui_theme_switcher(cui_ctx *ui, int *mode, bool with_system);
 /* Sun and moon icon button that toggles the theme with a morph. */
 CUI_API bool cui_theme_toggle(cui_ctx *ui);

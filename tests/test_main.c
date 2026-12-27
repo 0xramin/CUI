@@ -3779,6 +3779,50 @@ static void test_press_in_board(void) {
     cui_destroy(ui);
 }
 
+typedef struct { int mode; bool with_system, changed; cui_rect rect; } theme_switch_ctx;
+
+static void build_theme_switch(cui_ctx *ui, void *user) {
+    theme_switch_ctx *a = user;
+    cui_row(ui) {
+        if (cui_theme_switcher(ui, &a->mode, a->with_system)) a->changed = true;
+        a->rect = cui_last_rect(ui);
+    }
+}
+
+/** The switcher shows the theme in use, whoever set it, until "system" is chosen: then the app follows that. */
+static void test_theme_switcher(void) {
+    printf("theme switcher: it follows a theme that is set elsewhere\n");
+    for (int with_system = 0; with_system < 2; with_system++) {
+        cui_ctx *ui = new_ctx();
+        theme_switch_ctx a = { .mode = -1, .with_system = with_system };
+        const int n = with_system ? 3 : 2;
+        run(ui, build_theme_switch, &a, 3);
+        CHECK(a.mode == 0);
+        cui_set_theme(ui, CUI_THEME_DARK);
+        run(ui, build_theme_switch, &a, 2);
+        CHECK(a.mode == 1);
+        cui_set_theme(ui, CUI_THEME_LIGHT);
+        run(ui, build_theme_switch, &a, 2);
+        CHECK(a.mode == 0);
+        CHECK(!a.changed);   /* only a choice made here counts */
+        /* light, dark and system are of the same width */
+        click_at(ui, build_theme_switch, &a, a.rect.x + a.rect.w * 1.5f / (float)n, a.rect.y + a.rect.h / 2);
+        CHECK(a.changed && a.mode == 1 && cui_get_theme_mode(ui) == CUI_THEME_DARK);
+        a.mode = 2;
+        run(ui, build_theme_switch, &a, 2);
+        CHECK(a.mode == (with_system ? 2 : 1));
+        if (with_system) {   /* the theme of the system changes: the choice stays */
+            cui_set_theme(ui, CUI_THEME_LIGHT);
+            run(ui, build_theme_switch, &a, 2);
+            CHECK(a.mode == 2);
+            a.changed = false;
+            click_at(ui, build_theme_switch, &a, a.rect.x + a.rect.w * 0.5f / 3, a.rect.y + a.rect.h / 2);
+            CHECK(a.changed && a.mode == 0 && cui_get_theme_mode(ui) == CUI_THEME_LIGHT);
+        }
+        cui_destroy(ui);
+    }
+}
+
 /* pickers ------------------------------------------------------------------ */
 
 typedef struct { int day; float value; cui_id wheel, tape; } scroll_picker_case;
@@ -17928,6 +17972,7 @@ int main(void) {
         test_model_keys(true, false, depth);
     }
     test_model_keys(false, true, 0);
+    test_theme_switcher();
     test_scroll_pickers();
     test_date_math();
     test_strings();

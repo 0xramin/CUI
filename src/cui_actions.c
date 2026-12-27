@@ -556,7 +556,7 @@ bool cui_theme_switcher(cui_ctx *ui, int *mode, bool with_system) {
     static const char *items[3] = { "##theme-light", "##theme-dark", "##theme-system" };
     const char *icons[3] = { CUI_ICON_SUN, CUI_ICON_MOON, CUI_ICON_MONITOR };
     int m = *mode;
-    if (m < 0 || m > (with_system ? 2 : 1)) m = cui_get_theme_mode(ui) == CUI_THEME_DARK ? 1 : 0;
+    if (m != 2 || !with_system) m = cui_get_theme_mode(ui) == CUI_THEME_DARK ? 1 : 0;   /* it may have been set elsewhere */
     cui_segmented_opts so;
     memset(&so, 0, sizeof so);
     so.icons = icons; so.size = CUI_SIZE_SM;

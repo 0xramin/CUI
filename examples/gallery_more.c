@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+bool gallery_system_theme;
+
 static void section(cui_ctx *ui, const char *title, const char *desc) {
     /* more room above a heading than below it, so it reads as the start of what follows */
     cui_column(ui, .gap = 4, .pad_top = 18) {
@@ -25,7 +27,6 @@ static void page_actions(cui_ctx *ui) {
         { CUI_ICON_THUMBS_UP, 12, true }, { CUI_ICON_HEART, 4, false }, { CUI_ICON_ROCKET, 7, false }, { CUI_ICON_SMILE, 2, false },
     };
     static int dial_choice = -1;
-    static int theme_mode = -1;
     static int deleted;
     static int split_choice = -1;
 
@@ -68,8 +69,9 @@ static void page_actions(cui_ctx *ui) {
 
     section(ui, "Theme", "A compact switcher and a single toggle that morphs between sun and moon.");
     cui_row(ui, .gap = 16, .wrap = true) {
-        cui_theme_switcher(ui, &theme_mode, true);
-        cui_theme_toggle(ui);
+        int mode = gallery_system_theme ? 2 : 0;   /* unless it is 2, the switcher shows the theme in use */
+        if (cui_theme_switcher(ui, &mode, true)) gallery_system_theme = mode == 2;
+        if (cui_theme_toggle(ui)) gallery_system_theme = false;
     }
 
     section(ui, "User menu", "Account trigger for sidebars and headers.");

@@ -47,6 +47,7 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - macOS: an app that closes its window under the pointer and goes on running, such as to open another one, no longer crashes ([#252](https://github.com/yappologistic/CUI/issues/252)).
 - macOS: an idle window with `follow_system_theme` switches as soon as the system does, not at the next mouse move or key ([#324](https://github.com/yappologistic/CUI/pull/324)).
 - macOS: the title bar of a window follows a theme that is switched while the app runs, as on Microsoft Windows; it kept the one the window was created with ([#325](https://github.com/yappologistic/CUI/pull/325)).
+- Theme switcher: it shows the theme in use also when that is set elsewhere, such as by `cui_theme_toggle` or a shortcut. The docs show how to apply its "system" choice, and the gallery app does (on the docs site the page itself sets the theme). See [Theme switcher and toggle](docs/components-more.md#theme-switcher-and-toggle) ([#320](https://github.com/yappologistic/CUI/issues/320), [#323](https://github.com/yappologistic/CUI/pull/323)).
 
 ## 2026-12-24 · 1.6: a board, fullscreen windows and native Wayland
 

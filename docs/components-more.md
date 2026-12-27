@@ -112,14 +112,18 @@ Keyboard: Tab focuses the button, and Enter or Space opens or folds it. While it
 Controls that switch the app between light, dark and the system theme.
 
 ```c
-static int mode = -1;                       /* -1 picks up the current theme */
-cui_theme_switcher(ui, &mode, true);        /* light, dark, system */
-cui_theme_toggle(ui);                       /* one icon button with a sun or a moon */
+static int mode;
+if (cui_theme_switcher(ui, &mode, true))    /* light, dark, system */
+    cui_app_follow_system_theme(NULL, mode == 2);
+if (cui_theme_toggle(ui)) {                 /* one icon button with a sun or a moon */
+    cui_app_follow_system_theme(NULL, false);
+    mode = 0;                               /* no longer system: the switcher shows the theme in use */
+}
 ```
 
-Light and dark are applied for you. For "system" (mode 2), read the OS setting (for example with `cui_app_desc.follow_system_theme`) and call `cui_set_theme`.
+Light and dark are applied for you. "System" (mode 2) is yours to apply: `cui_app_follow_system_theme` follows the setting of the system, and stops when another choice is made. `NULL` is the running app: pass your `cui_app` when more than one is open. Without `cui_app`, read the setting yourself and call `cui_set_theme`.
 
-`cui_theme_switcher` returns true on the frame the choice changes. `mode` is your `int`: 0 is light, 1 is dark and 2 is system. The switcher writes the new choice into it, and a value outside the range, such as the -1 above, is replaced by 0 or 1 to match the theme in use. Pass `false` as the last argument to leave the system choice out. `cui_theme_toggle` needs no variable: it reads the current theme, flips it on a click and returns true on that frame. Both use a fixed internal id, so a second switcher or toggle in the same id scope needs a `cui_id_scope` around it.
+`cui_theme_switcher` returns true on the frame the choice changes. `mode` is your `int`: 0 is light, 1 is dark and 2 is system. The switcher writes the new choice into it. Unless it is 2, it follows the theme in use, also when that is set elsewhere, such as by the toggle or a shortcut. When you set the theme yourself while the choice is "system", stop following and set `mode` to 0 or 1. Pass `false` as the last argument to leave the system choice out. `cui_theme_toggle` needs no variable: it reads the current theme, flips it on a click and returns true on that frame. Both use a fixed internal id, so a second switcher or toggle in the same id scope needs a `cui_id_scope` around it.
 
 Keyboard: in the switcher, Tab, or Left and Right, move between the choices. The toggle takes Enter or Space.
 
