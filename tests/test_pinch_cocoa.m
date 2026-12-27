@@ -21,7 +21,10 @@ static NSEvent *magnify(double by) {
 }
 
 /* from the event loop, between two frames, where the system's events come */
-static void pinch(NSWindow *w, NSEvent *e) { [w.contentView performSelector:@selector(magnifyWithEvent:) withObject:e afterDelay:0]; }
+static void pinch(NSWindow *w, NSEvent *e) {
+    NSView *view = w.contentView.subviews.lastObject;   /* the one CUI draws in */
+    [view performSelector:@selector(magnifyWithEvent:) withObject:e afterDelay:0];
+}
 
 static cui_node_view view = { 0, 0, 1 };
 static void frames(cui_app *app, int n) {
