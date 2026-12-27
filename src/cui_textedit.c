@@ -875,7 +875,7 @@ static cui__edit_result cui__edit_logic(cui_ctx *ui, cui_id id, cui_edit_state *
 #endif
         /* the delta carries the resulting selection (Flutter setEditingState shape):
          * base/extent override the default caret-after-insert; base keeps its
-         * direction (base != extent stays reversed — the active caret moves with
+         * direction (base != extent stays reversed: the active caret moves with
          * Shift+Left from the right end) */
         int end_cp = ui->ime.replace.end_sel >= 0 ? ui->ime.replace.end_sel
                      : cui__cp_count(c.buf, a + ins);

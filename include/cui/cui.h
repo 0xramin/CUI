@@ -345,7 +345,7 @@ CUI_API void cui_input_focus(cui_ctx *ui, bool window_focused);
 CUI_API void cui_input_selection(cui_ctx *ui, int start_cp, int end_cp);
 CUI_API void cui_input_replace(cui_ctx *ui, int start_cp, int del_cp, const char *utf8);
 /* Same replace, with the resulting caret (base/extent in code points, -1: caret after the
- * insert) applied in the same frame — one atomic IME delta, no separate selection report. */
+ * insert) applied in the same frame: one atomic IME delta, no separate selection report. */
 CUI_API void cui_input_replace_sel(cui_ctx *ui, int start_cp, int del_cp, const char *utf8,
                                     int base_cp, int extent_cp);
 
@@ -415,7 +415,7 @@ typedef struct cui_platform_iface {
      * edit identifies the focused field (NULL when none): a platform that mirrors the
      * document compares it frame to frame and can restart the IME when the field changes.
      * When no eligible field publishes a document this frame (no focused field, or it
-     * lost focus), utf8 is NULL with zero offsets — distinct from a non-NULL pointer to
+     * lost focus), utf8 is NULL with zero offsets: distinct from a non-NULL pointer to
      * an empty document, which means an empty focused field. */
     void (*set_edit_doc)(void *user, const char *utf8, int sel_start_cp, int sel_end_cp, bool password, const void *edit);
 } cui_platform_iface;

@@ -707,7 +707,7 @@ struct cui_ctx {
      * focused edit inside the frame), and the focused edit's document is mirrored back
      * over the set_edit_doc hook. Offsets are in code points. The document is growable:
      * the IME must see the WHOLE document (Flutter's setEditingState model) so every
-     * offset shares one coordinate space — a truncated window would need translating.
+     * offset shares one coordinate space: a truncated window would need translating.
      * A password field mirrors a same-length placeholder (edit_doc_password). */
     struct {
         /* text of the pending cui_input_replace (bounded like the per-frame text_in buffer) */
