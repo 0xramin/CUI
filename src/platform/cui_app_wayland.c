@@ -566,11 +566,12 @@ static void cui__wl_pointer_leave(void *data, struct wl_pointer *p, uint32_t ser
     (void)p; (void)serial; (void)surface;
     if (w->over == CUI__WL_OVER_CONTENT) {
         /* a pointer that leaves during a press was taken by the compositor (a window move, its
-         * menu): the release goes to it, so the buttons are let go here */
+         * menu): the release goes to it, so the buttons are let go here, after the leave, as
+         * nobody chose this place to drop or click anything */
+        cui_input_mouse_leave(w->app->ui);
         static const cui_mouse_button buttons[] = { CUI_MOUSE_LEFT, CUI_MOUSE_RIGHT, CUI_MOUSE_MIDDLE };
         for (size_t i = 0; i < sizeof buttons / sizeof buttons[0]; i++)
             if (cui_mouse_down(w->app->ui, buttons[i])) cui_input_mouse_button(w->app->ui, buttons[i], false);
-        cui_input_mouse_leave(w->app->ui);
     }
     w->over = CUI__WL_OVER_NOTHING;
     w->bar_pressed = 0;
