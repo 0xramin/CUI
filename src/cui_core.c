@@ -583,12 +583,10 @@ static void cui__flush_clicks(cui_ctx *ui) {
     ui->pending_clicks.restarted = false;
 }
 
-void cui_input_mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
-    if ((int)b < 0 || (int)b > 2) return;
-    const cui_input_event event = { .kind = CUI_INPUT_MOUSE_BUTTON, .button = b, .down = down };
-    if (cui__input_handled(ui, &event)) return;
-    cui__poke(ui);
-    if (down && !ui->mdown[b]) {
+static void cui__mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
+    if (down && (!ui->mdown[b] || ui->mrelease_next[b])) {
+        const bool tapped = ui->mrelease_next[b];
+        ui->mrelease_next[b] = false;
         ui->mpressed[b] = true;
         if (b == CUI_MOUSE_LEFT) {
             ui->press_x = ui->mx; ui->press_y = ui->my;
@@ -602,6 +600,7 @@ void cui_input_mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
                     ui->pending_clicks.restarted = true;
                 }
             }
+            if (tapped && ui->pending_clicks.count) ui->mreleased[b] = true;   /* a tap here just before is a click of its own */
             ui->pending_clicks.count++;
             ui->pending_clicks.last_x = ui->mx;
             ui->pending_clicks.last_y = ui->my;
@@ -613,7 +612,51 @@ void cui_input_mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
         ui->mreleased[b] = true;
         if (b == CUI_MOUSE_LEFT) { ui->release_x = ui->mx; ui->release_y = ui->my; }
     }
+    if (!down && ui->mdown[b] && ui->mpressed[b]) {
+        /* a tap on a trackpad is over before a frame: what follows the held button must see it held once */
+        ui->mreleased[b] = false;
+        ui->mrelease_next[b] = true;
+        return;
+    }
     ui->mdown[b] = down;
+}
+
+/** Keep a press or release for a later frame. Presses and releases take turns, so when the list is full a
+ * new one and the last one undo each other. */
+static void cui__button_later(cui_ctx *ui, cui_mouse_button b, bool down) {
+    int n = ui->mlater_n[b];
+    if (n && ui->mlater[b][n - 1].down == down) return;
+    if (n == CUI_COUNTOF(ui->mlater[b])) { ui->mlater_n[b]--; return; }
+    ui->mlater[b][n].x = ui->mx; ui->mlater[b][n].y = ui->my; ui->mlater[b][n].down = down;
+    ui->mlater_n[b]++;
+}
+
+/** Once a frame has seen a release, hand over what waited for it, up to the next release. */
+static void cui__buttons_due(cui_ctx *ui) {
+    const float mx = ui->mx, my = ui->my;
+    for (int b = 0; b < 3; b++) {
+        int done = 0;
+        while (done < ui->mlater_n[b] && !(ui->mlater[b][done].down && (ui->mreleased[b] || ui->mrelease_next[b]))) {
+            ui->mx = ui->mlater[b][done].x; ui->my = ui->mlater[b][done].y;   /* it happened there */
+            cui__mouse_button(ui, (cui_mouse_button)b, ui->mlater[b][done].down);
+            done++;
+        }
+        if (!done) continue;
+        ui->mlater_n[b] -= done;
+        memmove(ui->mlater[b], ui->mlater[b] + done, sizeof ui->mlater[b][0] * (size_t)ui->mlater_n[b]);
+        cui__poke(ui);
+    }
+    ui->mx = mx; ui->my = my;
+}
+
+void cui_input_mouse_button(cui_ctx *ui, cui_mouse_button b, bool down) {
+    if ((int)b < 0 || (int)b > 2) return;
+    const cui_input_event event = { .kind = CUI_INPUT_MOUSE_BUTTON, .button = b, .down = down };
+    if (cui__input_handled(ui, &event)) return;
+    cui__poke(ui);
+    /* a press before any frame saw the release of the last one waits: what that one held must see it end first */
+    if (ui->mlater_n[b] || (down && ui->mreleased[b] && !ui->mpressed[b])) cui__button_later(ui, b, down);
+    else cui__mouse_button(ui, b, down);
 }
 
 void cui_input_scroll(cui_ctx *ui, float dx, float dy) {
@@ -787,6 +830,7 @@ void cui_input_focus(cui_ctx *ui, bool focused) {
         if (ui->mdown[CUI_MOUSE_LEFT]) { ui->release_x = ui->mx; ui->release_y = ui->my; }
         for (int i = 0; i < 3; i++) { if (ui->mdown[i]) ui->mreleased[i] = true; ui->mdown[i] = false; }
         ui->mods = 0;
+        memset(ui->mlater_n, 0, sizeof ui->mlater_n);
     }
     cui__poke(ui);
 }
@@ -799,7 +843,13 @@ bool cui_shortcut(cui_ctx *ui, int mods, cui_key key) {
     return cui_key_pressed(ui, key) && (ui->mods & relevant) == mods;
 }
 cui_vec2 cui_mouse_pos(cui_ctx *ui) { cui_vec2 v = { ui->mx, ui->my }; return v; }
-bool cui_mouse_down(cui_ctx *ui, cui_mouse_button b) { return (int)b >= 0 && (int)b < 3 && ui->mdown[b]; }
+bool cui_mouse_down(cui_ctx *ui, cui_mouse_button b) {
+    if ((int)b < 0 || (int)b > 2) return false;
+    if (ui->in_frame) return ui->mdown[b];
+    /* between frames: as it is now, also when the next frame still has to see a tap */
+    const int n = ui->mlater_n[b];
+    return n ? ui->mlater[b][n - 1].down : ui->mdown[b] && !ui->mrelease_next[b];
+}
 bool cui_mouse_clicked(cui_ctx *ui, cui_mouse_button b) { return (int)b >= 0 && (int)b < 3 && ui->mpressed[b]; }
 
 bool cui_wheel_take(cui_ctx *ui, cui_id id, cui_vec2 *delta) {
@@ -1038,7 +1088,7 @@ cui_interact cui__interact(cui_ctx *ui, cui_id id, int flags) {
         if (flags & CUI_IF_FOCUSABLE) { ui->focus = id; ui->focus_visible = false; }
         else if (!(flags & CUI_IF_KEEP_FOCUS)) { ui->focus = 0; }
         if (ui->click_count >= 2) r.double_clicked = true;
-        if (click_on_press) {
+        if (click_on_press || ui->mrelease_next[CUI_MOUSE_LEFT]) {   /* a tap is a click in the frame that sees it */
             r.clicked = true;
             ui->active_clicked = true;
         }
@@ -1235,11 +1285,21 @@ void cui_end_frame(cui_ctx *ui) {
     if (ui->edit) cui__wake_in(ui, 0.53f - (float)fmod(ui->time - ui->caret_time, 0.53));
 
     /* clear per frame input */
+    if (ui->mreleased[0] && !ui->mdown[0]) { ui->active = 0; ui->active_clicked = false; }   /* free for the press that comes next */
     for (int i = 0; i < 3; i++) { ui->mpressed[i] = false; ui->mreleased[i] = false; }
     cui__pointer_away(ui);
     for (int i = 0; i < CUI_TOUCH_MAX; i++) { ui->tpressed[i] = false; ui->treleased[i] = false; }
     ui->scroll_dx = ui->scroll_dy = 0;
     memset(ui->kpressed, 0, sizeof ui->kpressed);
+    for (int i = 0; i < 3; i++) {
+        const bool late = ui->mrelease_next[i] && ui->mdown[i];   /* not down: the window lost the focus meanwhile */
+        ui->mrelease_next[i] = false;
+        if (!late) continue;
+        ui->mdown[i] = false;
+        ui->mreleased[i] = true;
+        cui__poke(ui);
+    }
+    cui__buttons_due(ui);
     ui->wanted_frame = cui_needs_redraw(ui);
     ui->text_in_len = 0;
     ui->text_in[0] = 0;

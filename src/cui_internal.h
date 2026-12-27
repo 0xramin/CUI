@@ -637,6 +637,9 @@ struct cui_ctx {
     bool release_away;             /* the pointer had left the window when the left button was let go: that ends a drag, but clicks and drops nothing */
     bool mouse_inside;
     bool mdown[3], mpressed[3], mreleased[3];
+    bool mrelease_next[3];         /* let go before a frame saw the press: the frame after that one sees the release */
+    struct { float x, y; bool down; } mlater[3][8];   /* presses and releases that wait until a frame has seen the release before them */
+    int mlater_n[3];
     float press_x, press_y, release_x, release_y;   /* where the left button was last pressed and released */
     int click_count;
     double last_click_time;

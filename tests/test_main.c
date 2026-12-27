@@ -783,6 +783,185 @@ static void test_click_then_keys(void) {
     cui_destroy(ui);
 }
 
+typedef struct { float volume, hue; int step, clicks; cui_rect at[4]; } tap_ctx;
+
+static void build_taps(cui_ctx *ui, void *user) {
+    tap_ctx *t = user;
+    cui_column(ui, .pad = 20, .gap = 12, .width = CUI_PX(300)) {
+        cui_slider(ui, "Volume", &t->volume, 0, 100);
+        t->at[0] = cui_last_rect(ui);
+        cui_gradient_slider(ui, "Hue", &t->hue, 0, 100, .plain = true);
+        t->at[1] = cui_last_rect(ui);
+        cui_step_slider(ui, "Step", &t->step, 1, 5, .plain = true);
+        t->at[2] = cui_last_rect(ui);
+        if (cui_button(ui, "Button")) t->clicks++;
+        t->at[3] = cui_last_rect(ui);
+    }
+}
+
+/** Press and release before one frame, at a part of the width of a control. */
+static void tap_at(cui_ctx *ui, tap_ctx *t, int i, float part) {
+    cui_input_mouse_move(ui, t->at[i].x + t->at[i].w * part, t->at[i].y + t->at[i].h - 10);
+    run(ui, build_taps, t, 1);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+    run(ui, build_taps, t, 1);
+}
+
+/** A tap on a trackpad is over before a frame: what follows the held button must see it too. */
+static void test_tap_between_frames(void) {
+    printf("interaction: a tap that is over before a frame moves a slider\n");
+    cui_ctx *ui = new_ctx();
+    tap_ctx t = { 0, 0, 1, 0, { { 0 } } };
+    run(ui, build_taps, &t, 3);
+    for (int i = 0; i < 2; i++) {
+        const float part = i ? 0.25f : 0.75f;
+        tap_at(ui, &t, 0, part);
+        CHECK_NEAR(t.volume, part * 100, 4);
+        tap_at(ui, &t, 1, part);
+        CHECK_NEAR(t.hue, part * 100, 6);
+        tap_at(ui, &t, 2, part);
+        CHECK(t.step == (i ? 2 : 4));
+        tap_at(ui, &t, 3, 0.5f);
+        CHECK(t.clicks == i + 1);
+    }
+    CHECK(cui_mouse_down(ui, CUI_MOUSE_LEFT) == false);
+    /* the button is up again: the slider does not follow the pointer */
+    tap_at(ui, &t, 0, 0.5f);
+    cui_input_mouse_move(ui, t.at[0].x + t.at[0].w * 0.9f, t.at[0].y + t.at[0].h - 10);
+    run(ui, build_taps, &t, 3);
+    CHECK_NEAR(t.volume, 50, 4);
+    cui_destroy(ui);
+}
+
+typedef struct { int clicks[2]; cui_rect at[2]; } tap_pair_ctx;
+
+static void build_tap_pair(cui_ctx *ui, void *user) {
+    tap_pair_ctx *t = user;
+    cui_column(ui, .pad = 20, .gap = 12, .width = CUI_PX(300)) {
+        for (int i = 0; i < 2; i++) {
+            if (cui_button(ui, i ? "Second" : "First")) t->clicks[i]++;
+            t->at[i] = cui_last_rect(ui);
+        }
+    }
+}
+
+/** A tap and what follows it at once: each press that ends on a button clicks it once. */
+static void test_tap_then_press(void) {
+    printf("interaction: a press right after a tap, before and after the frame that sees the tap\n");
+    for (int seen = 0; seen < 2; seen++) for (int other = 0; other < 2; other++) for (int held = 0; held < 2; held++) {
+        cui_ctx *ui = new_ctx();
+        tap_pair_ctx t = { { 0 }, { { 0 } } };
+        run(ui, build_tap_pair, &t, 3);
+        const cui_vec2 a = center(t.at[0]), b = center(t.at[other]);
+        cui_input_mouse_move(ui, a.x, a.y);
+        run(ui, build_tap_pair, &t, 1);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        if (seen) run(ui, build_tap_pair, &t, 1);
+        cui_input_mouse_move(ui, b.x, b.y);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+        if (held) {
+            run(ui, build_tap_pair, &t, 3);
+            /* the tap has clicked, the press has not yet; a tap on another button before any frame saw it is lost */
+            CHECK(t.clicks[0] == (seen || !other));
+            CHECK(t.clicks[1] == 0);
+            CHECK(cui_mouse_down(ui, CUI_MOUSE_LEFT));
+        }
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        run(ui, build_tap_pair, &t, 4);
+        /* two taps in one frame are one double click */
+        if (other) CHECK(t.clicks[0] == seen && t.clicks[1] == 1);
+        else CHECK(t.clicks[0] == (seen || held ? 2 : 1));
+        CHECK(!cui_mouse_down(ui, CUI_MOUSE_LEFT));
+        cui_destroy(ui);
+    }
+}
+
+typedef struct { cui_date month, day; int slide, clicks; float level; cui_rect calendar, slides, button, slider; } tap_owner_ctx;
+
+static void build_tap_owners(cui_ctx *ui, void *user) {
+    tap_owner_ctx *t = user;
+    cui_column(ui, .pad = 20, .gap = 12, .width = CUI_PX(700)) {
+        cui_month_calendar(ui, "month", &t->month, NULL, 0, .selected = &t->day, .cell_height = 40);
+        t->calendar = cui_last_rect(ui);
+        cui_carousel(ui, "car", 3, &t->slide, .height = 80, .no_arrows = true) {
+            for (int k = 0; k < 3; k++) cui_carousel_slide(ui) cui_text(ui, "Slide");
+        }
+        t->slides = cui_last_rect(ui);
+        cui_slider(ui, "##level", &t->level, 0, 100);
+        t->slider = cui_last_rect(ui);
+        if (cui_button(ui, "Button")) t->clicks++;
+        t->button = cui_last_rect(ui);
+    }
+}
+
+static void mouse_to(cui_ctx *ui, float x, float y, bool down) {
+    cui_input_mouse_move(ui, x, y);
+    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, down);
+}
+
+/** What a tap or a drag held sees it end, also when the next press comes before the frame that says so. */
+static void test_press_waits_for_release(void) {
+    printf("interaction: a press waits until a frame has seen the last release\n");
+    for (int held = 0; held < 2; held++) {
+        cui_ctx *ui = new_ctx();
+        cui_set_reduced_motion(ui, true);
+        tap_owner_ctx t = { .month = { 2026, 11, 1 }, .day = { 2026, 11, 14 }, .level = 10 };
+        run(ui, build_tap_owners, &t, 3);
+        const cui_vec2 button = center(t.button);
+        const cui_vec2 day = center(t.calendar);
+#define THEN_PRESS_BUTTON(expected) do { \
+            mouse_to(ui, button.x, button.y, true); \
+            CHECK(cui_mouse_down(ui, CUI_MOUSE_LEFT)); \
+            if (held) run(ui, build_tap_owners, &t, 3); \
+            cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); \
+            CHECK(!cui_mouse_down(ui, CUI_MOUSE_LEFT)); \
+            run(ui, build_tap_owners, &t, 4); \
+            CHECK(t.clicks == (expected)); } while (0)
+        /* a tapped day is chosen */
+        cui_input_mouse_move(ui, day.x, day.y); run(ui, build_tap_owners, &t, 1);
+        mouse_to(ui, day.x, day.y, true); mouse_to(ui, day.x, day.y, false);
+        CHECK(!cui_mouse_down(ui, CUI_MOUSE_LEFT));   /* it is up, though no frame knows yet */
+        run(ui, build_tap_owners, &t, 1);
+        CHECK(t.day.day != 14);
+        THEN_PRESS_BUTTON(1);
+        /* a tapped carousel does not go on with the drag */
+        const cui_vec2 slide = center(t.slides);
+        cui_input_mouse_move(ui, slide.x, slide.y); run(ui, build_tap_owners, &t, 1);
+        mouse_to(ui, slide.x, slide.y, true); mouse_to(ui, slide.x, slide.y, false);
+        run(ui, build_tap_owners, &t, 1);
+        THEN_PRESS_BUTTON(2);
+        CHECK(t.slide == 0);
+        /* a dragged slider stays where it was let go */
+        const float y = t.slider.y + t.slider.h / 2;
+        cui_input_mouse_move(ui, t.slider.x + t.slider.w * 0.2f, y); run(ui, build_tap_owners, &t, 1);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_tap_owners, &t, 2);
+        cui_input_mouse_move(ui, t.slider.x + t.slider.w * 0.8f, y); run(ui, build_tap_owners, &t, 2);
+        CHECK_NEAR(t.level, 80, 4);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        THEN_PRESS_BUTTON(3);
+        CHECK_NEAR(t.level, 80, 4);
+        /* more taps than are kept: a whole number of them is lost, and the button is up at the end */
+        cui_input_mouse_move(ui, button.x, button.y); run(ui, build_tap_owners, &t, 1);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_tap_owners, &t, 1);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        for (int i = 0; i < 9; i++) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); }
+        run(ui, build_tap_owners, &t, 20);
+        CHECK(t.clicks > 4 && t.clicks <= 13 && !cui_mouse_down(ui, CUI_MOUSE_LEFT));
+        /* the window loses the focus: what waited is gone */
+        const int clicks = t.clicks;
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); run(ui, build_tap_owners, &t, 1);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+        cui_input_focus(ui, false);
+        run(ui, build_tap_owners, &t, 4);
+        CHECK(t.clicks == clicks + 1 && !cui_mouse_down(ui, CUI_MOUSE_LEFT));
+#undef THEN_PRESS_BUTTON
+        cui_destroy(ui);
+    }
+}
+
 static void type(cui_ctx *ui, build_fn fn, void *u, const char *s) {
     cui_input_key(ui, CUI_KEY_NONE, false, 0);   /* typing happens without modifiers */
     cui_input_text(ui, s);
@@ -15991,6 +16170,9 @@ int main(void) {
     test_button_click();
     test_button_hover_after_idle();
     test_click_then_keys();
+    test_tap_between_frames();
+    test_tap_then_press();
+    test_press_waits_for_release();
     test_keyboard_nav();
     test_copy_button_focus();
     test_nav_highlight();

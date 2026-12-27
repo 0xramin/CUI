@@ -47,7 +47,7 @@ An idle CUI app costs nothing: with no input and nothing animating, `cui_needs_r
 | Function | Notes |
 |---|---|
 | `cui_input_mouse_move(ui, x, y)` | Points, relative to the viewport |
-| `cui_input_mouse_button(ui, button, down)` | `CUI_MOUSE_LEFT`, `RIGHT`, `MIDDLE` |
+| `cui_input_mouse_button(ui, button, down)` | `CUI_MOUSE_LEFT`, `RIGHT`, `MIDDLE`. A press and a release before the same frame, as a tap on a trackpad does, click in that frame: the button counts as held in it and as released in the next one, and a press after that waits for the frame that sees this release |
 | `cui_input_mouse_leave(ui)` | The pointer left the window. While a mouse button is held it stays where it was, so what it drags does not jump; the release then ends the drag, and clicks and drops nothing |
 | `cui_input_scroll(ui, dx, dy)` | In lines. Positive `dy` is the wheel moving up, toward the top of the content. Trackpads: pixels / 44 |
 | `cui_input_key(ui, key, down, mods)` | `CUI_KEY_*` and `CUI_MOD_SHIFT`, `CTRL`, `ALT`, `SUPER`. Send key repeats as additional presses |

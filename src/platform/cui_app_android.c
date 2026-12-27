@@ -301,7 +301,8 @@ static void cui__android_motion_event(cui_app *app, AInputEvent *ev) {
         a->tracked_id = -1;
         break;
     case AMOTION_EVENT_ACTION_CANCEL:
-        if (a->has_pointer) cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        /* the system took the gesture: the finger is nowhere, so nothing is clicked */
+        if (a->has_pointer) { cui_input_mouse_leave(ui); cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); }
         a->has_pointer = false;
         a->tracked_id = -1;
         break;

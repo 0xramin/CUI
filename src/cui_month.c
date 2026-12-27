@@ -485,7 +485,7 @@ cui_month_result cui_month_calendar_ex(cui_ctx *ui, const char *id_str, cui_date
         st->grab_day = hover_day;
         st->press_x = ui->mx; st->press_y = ui->my;
     }
-    if (r.released && !dropped && hover_day >= 0) {
+    if (r.clicked && !r.keyboard_activate && !dropped && hover_day >= 0) {
         if (hover_ev >= 0) res.event = hover_ev;
         else if (on_more) {
             /* the press closes the open list: the release must not open it again */
