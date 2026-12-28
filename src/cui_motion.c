@@ -649,7 +649,7 @@ void cui_dock_begin(cui_ctx *ui, const char *id_str, const cui_dock_opts *o) {
     cui_push_id(ui, id_str);
 }
 
-typedef struct { const char *icon; cui_color bg, fg; bool running; int badge; float hover; } cui__dock_paint;
+typedef struct { const char *icon; cui_color bg, fg; bool running; int badge; float hover, base_size, max_size; } cui__dock_paint;
 
 static void cui__paint_dock_item(cui_ctx *ui, cui_node *n, void *data) {
     cui__dock_paint *p = data;
@@ -658,8 +658,16 @@ static void cui__paint_dock_item(cui_ctx *ui, cui_node *n, void *data) {
     cui_draw_rect(ui, r, CUI_CORNERS(rad), p->bg);
     cui__draw_sheen(ui, r, CUI_CORNERS(rad), 0.9f);
     if (p->hover > 0.01f) cui_draw_rect(ui, r, CUI_CORNERS(rad), cui_alpha(cui__rgba(255, 255, 255, 255), 0.08f * p->hover));
-    float is = r.w * 0.48f;
-    cui_draw_icon(ui, p->icon, r, is, p->fg);
+    if (p->max_size > p->base_size && fabsf(r.w - p->base_size) >= 0.05f) {
+        /* Rasterize once at the magnified peak size and scale smoothly via transform,
+         * avoiding hundreds of transient icon bitmaps in the glyph atlas while hovering. */
+        float sc = r.w / p->max_size;
+        cui__push_xform(ui, sc, r.x + r.w * 0.5f, r.y + r.h * 0.5f, 1.0f, 0, 0);
+        cui_draw_icon(ui, p->icon, r, p->max_size * 0.48f, p->fg);
+        cui__pop_xform(ui);
+    } else {
+        cui_draw_icon(ui, p->icon, r, r.w * 0.48f, p->fg);
+    }
     if (p->running) cui_draw_circle(ui, (cui_vec2){ r.x + r.w * 0.5f, r.y + r.h + 6 }, 2, CUI_C(ui, TEXT_SECONDARY));
     if (p->badge > 0) {
         const char *s = p->badge > 99 ? "99+" : cui__frame_printf(ui, "%d", p->badge);
@@ -700,6 +708,8 @@ bool cui_dock_item_ex(cui_ctx *ui, const char *icon, const char *label, const cu
     if (cui__color_set(o->color)) { p->bg = cui_color_of(ui, o->color); p->fg = cui__rgba(255, 255, 255, 255); }
     else { p->bg = ui->mode == CUI_THEME_DARK ? cui_mix(CUI_C(ui, SURFACE_RAISED), CUI_C(ui, FOREGROUND), 0.1f) : CUI_C(ui, SURFACE_MUTED); p->fg = CUI_C(ui, FOREGROUND); }
     p->icon = icon; p->running = o->running; p->badge = o->badge; p->hover = st->hover;
+    p->base_size = b->size;
+    p->max_size = b->size * b->mag;
     nd->paint = cui__paint_dock_item;
     nd->paint_data = p;
     cui__mark_interactive(ui, n, CUI_IF_FOCUSABLE);

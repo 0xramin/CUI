@@ -850,6 +850,14 @@ static void cui__atlas_grow(cui_ctx *ui) {
     ui->atlas = na;
     /* glyph uvs are computed from atlas size at draw time, so cached glyphs stay valid */
     ui->atlas_w = nw; ui->atlas_h = nh;
+    /* Text quads already emitted this frame were normalized to the old atlas size;
+     * their pixels now sit in the top-left quadrant of the doubled atlas. */
+    for (int i = 0; i < ui->dl.vtx_count; i++) {
+        if ((int)(ui->dl.vtx[i].mode + 0.5f) == CUI_SHADE_TEXT) {
+            ui->dl.vtx[i].u *= 0.5f;
+            ui->dl.vtx[i].v *= 0.5f;
+        }
+    }
     ui->atlas_dirty = true;
     ui->dirty_x0 = 0; ui->dirty_y0 = 0; ui->dirty_x1 = nw; ui->dirty_y1 = nh;
 }
@@ -1296,7 +1304,6 @@ static void cui__draw_run(cui_ctx *ui, cui_font font, float size, float x, float
     float baseline = y + base->ascent * size;
     if (base->is_icon) baseline = y + size;
     float by_px = roundf(baseline * s);
-    float inv_w = 1.0f / (float)ui->atlas_w, inv_h = 1.0f / (float)ui->atlas_h;
     cui__glyph_iter it;
     cui__iter_init(&it, ui, font, size, text, len, tabular);
     while (cui__iter_next(&it)) {
@@ -1326,6 +1333,7 @@ static void cui__draw_run(cui_ctx *ui, cui_font font, float size, float x, float
         }
         cui_glyph *g = cui__glyph_get(ui, it.gfont, it.gi, gs_px, subpx);
         if (!g || !g->w) continue;
+        float inv_w = 1.0f / (float)ui->atlas_w, inv_h = 1.0f / (float)ui->atlas_h;
         float qx0 = fl + g->x0, qy0 = gy + g->y0;
         cui__draw_glyph_quad(ui, qx0, qy0, qx0 + g->w, qy0 + g->h,
                              g->ax * inv_w, g->ay * inv_h, (g->ax + g->w) * inv_w, (g->ay + g->h) * inv_h, gc);

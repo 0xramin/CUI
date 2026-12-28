@@ -19070,6 +19070,90 @@ static void test_atlas_wide_glyph(void) {
     cui_destroy(ui);
 }
 
+/* ---- glyph atlas: mid-frame grow preserves earlier text quads; dock hover reuses peak icon size ---- */
+static void build_dock_atlas(cui_ctx *ui, void *u) {
+    cui_id *dock_id = u;
+    cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .align = CUI_ALIGN_END) {
+        cui_dock(ui, "dock_atlas") {
+            cui_dock_item(ui, CUI_ICON_FOLDER, "Files");
+            cui_dock_item(ui, CUI_ICON_MAIL, "Mail");
+            cui_dock_item(ui, CUI_ICON_CALENDAR, "Calendar");
+            cui_dock_item(ui, CUI_ICON_MUSIC, "Music");
+            cui_dock_item(ui, CUI_ICON_SQUARE_TERMINAL, "Terminal");
+            cui_dock_item(ui, CUI_ICON_PALETTE, "Design");
+            cui_dock_item(ui, CUI_ICON_SETTINGS, "Settings");
+            cui_dock_item(ui, CUI_ICON_TRASH_2, "Trash");
+        }
+        *dock_id = cui_last_id(ui);
+    }
+}
+static void build_at_midframe(cui_ctx *ui, void *u) {
+    at_ctx *c = u;
+    cui_column(ui, .pad = 10, .gap = 24) {
+        cui_text(ui, "The quick brown fox jumps over the lazy dog 0123456789", .size = 14);
+        if (c->many)
+            for (int s = 0; s < 60; s++) {
+                cui_push_id_int(ui, s);
+                cui_text(ui, "ABCDEFGHIJKLMNabcdefghijklm0123456789", .size = 12.0f + s * 0.75f, .nowrap = true);
+                cui_pop_id(ui);
+            }
+    }
+}
+static void test_atlas_grow_midframe_uv(void) {
+    printf("glyph atlas: mid-frame grow keeps earlier text unchanged, dock hover avoids atlas grows\n");
+    at_inner = cui_sw_iface(g_sw);
+    cui_renderer_iface r = at_inner;
+    r.texture_create = at_create;
+    at_w = 0; at_creates = 0;
+    cui_ctx *ui = cui_create(&(cui_ctx_desc){ .renderer = r });
+    cui_set_viewport(ui, 900, 3200, 2);
+    cui_set_reduced_motion(ui, true);
+    at_ctx c = { false };
+    run(ui, build_at_midframe, &c, 2);
+    int w0 = at_w;
+    size_t row_bytes = 900u * 2u * 40u * 2u * 4u;
+    unsigned char *before = malloc(row_bytes), *after = malloc(row_bytes);
+    CHECK(before && after);
+    const cui_draw_data *dd = cui_get_draw_data(ui);
+    unsigned char *px = malloc((size_t)dd->width_px * dd->height_px * 4u);
+    CHECK(px);
+    cui_sw_render(g_sw, dd, px, dd->width_px, dd->height_px, dd->width_px * 4, CUI_SW_RGBA);
+    memcpy(before, px, row_bytes);
+    free(px);
+    /* Single frame where the top line is emitted before 60 varying sizes grow the atlas mid-frame. */
+    c.many = true;
+    run(ui, build_at_midframe, &c, 1);
+    CHECK(at_w > w0);
+    dd = cui_get_draw_data(ui);
+    px = malloc((size_t)dd->width_px * dd->height_px * 4u);
+    CHECK(px);
+    cui_sw_render(g_sw, dd, px, dd->width_px, dd->height_px, dd->width_px * 4, CUI_SW_RGBA);
+    memcpy(after, px, row_bytes);
+    free(px);
+    CHECK(memcmp(before, after, row_bytes) == 0);
+    free(before);
+    free(after);
+    cui_destroy(ui);
+
+    /* Sweeping the pointer across a magnified dock must not fill and grow the atlas. */
+    at_w = 0; at_creates = 0;
+    ui = cui_create(&(cui_ctx_desc){ .renderer = r });
+    cui_set_viewport(ui, 640, 200, 2);
+    cui_id dock_id = 0;
+    run(ui, build_dock_atlas, &dock_id, 2);
+    int w_dock = at_w, creates_before = at_creates;
+    cui_rect dr = rect_of(ui, dock_id);
+    for (int f = 0; f < 60; f++) {
+        float t = (float)f / 59.0f;
+        float mx = dr.x + 12.0f + (dr.w - 24.0f) * t;
+        cui_input_mouse_move(ui, mx, dr.y + dr.h * 0.5f);
+        run(ui, build_dock_atlas, &dock_id, 1);
+    }
+    CHECK(at_w == w_dock);
+    CHECK(at_creates == creates_before);
+    cui_destroy(ui);
+}
+
 /* ---- software renderer: incremental frames equal full ones ---- */
 static cui_sw_renderer *inc_a, *inc_b;
 static cui_texture inc_create(void *u, int w, int h, cui_texture_format f, const void *px) {
@@ -20081,6 +20165,7 @@ int main(void) {
     test_emoji();
     test_atlas_shrink();
     test_atlas_wide_glyph();
+    test_atlas_grow_midframe_uv();
     test_sw_incremental();
     test_sw_scroll_blit();
     test_sw_texture_edges();
