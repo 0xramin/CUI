@@ -1151,6 +1151,8 @@ static void cui__sw_tile_hashes(cui_sw_renderer *r, const cui_draw_data *dd, uin
                         if (v->v < v0t) v0t = v->v;
                         if (v->v > v1t) v1t = v->v;
                     }
+                    u0 = CUI_CLAMP(u0, 0.0f, 1.0f); u1 = CUI_CLAMP(u1, 0.0f, 1.0f);
+                    v0t = CUI_CLAMP(v0t, 0.0f, 1.0f); v1t = CUI_CLAMP(v1t, 0.0f, 1.0f);
                     u0 *= tw_px; u1 *= tw_px; v0t *= th_px; v1t *= th_px;
                     forced = u1 >= (float)cx0 - 1 && u0 <= (float)cx1 + 1 && v1t >= (float)cy0 - 1 && v0t <= (float)cy1 + 1;
                 }
@@ -1376,6 +1378,8 @@ static bool cui__sw_try_scroll_blit(
                         if (vv->v < v0t) v0t = vv->v;
                         if (vv->v > v1t) v1t = vv->v;
                     }
+                    u0 = CUI_CLAMP(u0, 0.0f, 1.0f); u1 = CUI_CLAMP(u1, 0.0f, 1.0f);
+                    v0t = CUI_CLAMP(v0t, 0.0f, 1.0f); v1t = CUI_CLAMP(v1t, 0.0f, 1.0f);
                     if (u1 * tw_px >= (float)tcx0 - 1.0f && u0 * tw_px <= (float)tcx1 + 1.0f &&
                         v1t * th_px >= (float)tcy0 - 1.0f && v0t * th_px <= (float)tcy1 + 1.0f) {
                         ph = cui__sw_mix(ph, r->frame_seq ^ 0xA5A5A5A5A5A5A5A5ull);
