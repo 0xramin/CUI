@@ -865,8 +865,8 @@ static LRESULT CALLBACK cui__win32_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             int x1 = ps.rcPaint.right > w->width ? w->width : ps.rcPaint.right;
             int y1 = ps.rcPaint.bottom > w->height ? w->height : ps.rcPaint.bottom;
             if (x1 > x0 && y1 > y0 &&
-                BitBlt(paint_dc, x0, y0, x1 - x0, y1 - y0, w->alpha_dc, x0, y0, SRCCOPY)) {
-                GdiFlush();
+                BitBlt(paint_dc, x0, y0, x1 - x0, y1 - y0, w->alpha_dc, x0, y0, SRCCOPY) &&
+                GdiFlush()) {
                 replayed = true;
             }
         }
