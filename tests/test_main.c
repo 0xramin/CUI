@@ -19277,6 +19277,120 @@ static void test_sw_scroll_blit(void) {
     }
 }
 
+static void build_sb_large(cui_ctx *ui, void *u) {
+    (void)u;
+    char buf[96];
+    cui_column(ui, .pad = 8, .bg = CUI_COLOR_BACKGROUND, .width = CUI_FILL, .height = CUI_FILL) {
+        cui_scroll(ui, .id = "big", .pad = 8, .gap = 4, .width = CUI_FILL, .height = CUI_FILL) {
+            for (int i = 0; i < 120; i++) {
+                snprintf(buf, sizeof buf, "Large parallel row %d with sample content", i);
+                cui_row(ui, .pad = 4, .width = CUI_FILL, .bg = (i & 1) ? CUI_COLOR_SURFACE : (cui_color){ 0 }, .radius = 4)
+                    cui_label(ui, buf);
+            }
+        }
+    }
+}
+
+static void test_sw_hash_and_parallel_scroll_blit(void) {
+    printf("software renderer: fast primitive hashing and parallel scroll-blit stay exact\n");
+    const int W = 256, H = 256;
+    unsigned char *A = malloc((size_t)W * H * 4);
+    unsigned char *B = malloc((size_t)W * H * 4);
+    CHECK(A && B);
+    cui_sw_renderer *ra = cui_sw_create();
+    cui_sw_renderer *rb = cui_sw_create();
+    cui_sw_set_threads(ra, 1);
+    cui_sw_set_threads(rb, 1);
+    cui_sw_set_incremental(ra, true);
+
+    cui_vertex q[4] = {
+        { 40, 40, 0, 0, -60, -60, 60, 60, 8, 8, 8, 8, 2, (float)CUI_SHADE_RRECT, { 80, 120, 200, 255 }, { 20, 30, 40, 255 } },
+        { 160, 40, 1, 0, 60, -60, 60, 60, 8, 8, 8, 8, 2, (float)CUI_SHADE_RRECT, { 80, 120, 200, 255 }, { 20, 30, 40, 255 } },
+        { 160, 160, 1, 1, 60, 60, 60, 60, 8, 8, 8, 8, 2, (float)CUI_SHADE_RRECT, { 80, 120, 200, 255 }, { 20, 30, 40, 255 } },
+        { 40, 160, 0, 1, -60, 60, 60, 60, 8, 8, 8, 8, 2, (float)CUI_SHADE_RRECT, { 80, 120, 200, 255 }, { 20, 30, 40, 255 } }
+    };
+    uint32_t qi[6] = { 0, 1, 2, 0, 2, 3 };
+    cui_vertex tri[3] = {
+        { 20, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (float)CUI_SHADE_SOLID, { 220, 60, 60, 255 }, { 0, 0, 0, 0 } },
+        { 120, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (float)CUI_SHADE_SOLID, { 220, 60, 60, 255 }, { 0, 0, 0, 0 } },
+        { 60, 120, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (float)CUI_SHADE_SOLID, { 220, 60, 60, 255 }, { 0, 0, 0, 0 } }
+    };
+    uint32_t ti[3] = { 0, 1, 2 };
+    cui_draw_cmd cmd = { { 0, 0, (float)W, (float)H }, 0, 0, 6 };
+    cui_draw_data dd = { 0 };
+    dd.clear_color = (cui_color){ 245, 245, 245, 255 };
+    dd.width_px = W; dd.height_px = H;
+    dd.commands = &cmd; dd.command_count = 1;
+    dd.vertices = q; dd.vertex_count = 4; dd.indices = qi; dd.index_count = 6;
+
+    for (int step = 0; step < 9; step++) {
+        if (step == 1) for (int i = 0; i < 4; i++) q[i].r_tl = 24;
+        if (step == 2) for (int i = 0; i < 4; i++) q[i].border = 8;
+        if (step == 3) for (int i = 0; i < 4; i++) q[i].border_color = (cui_color){ 240, 80, 40, 255 };
+        if (step == 4) { q[0].color = q[1].color = (cui_color){ 160, 80, 200, 255 }; }
+        if (step == 5) { q[2].color = q[3].color = (cui_color){ 40, 200, 120, 255 }; }
+        if (step == 6) for (int i = 0; i < 4; i++) { q[i].mode = (float)CUI_SHADE_SHADOW; q[i].border = 6; q[i].color = (cui_color){ 0, 0, 0, 120 }; }
+        if (step == 7) for (int i = 0; i < 4; i++) q[i].border = 18;
+        if (step == 8) for (int i = 0; i < 4; i++) q[i].color.a = 200;
+        cui_sw_render(ra, &dd, A, W, H, W * 4, CUI_SW_RGBA);
+        cui_sw_render(rb, &dd, B, W, H, W * 4, CUI_SW_RGBA);
+        CHECK(memcmp(A, B, (size_t)W * H * 4) == 0);
+    }
+    cmd.index_count = 3;
+    dd.vertices = tri; dd.vertex_count = 3; dd.indices = ti; dd.index_count = 3;
+    for (int step = 0; step < 3; step++) {
+        if (step == 1) tri[2].x = 96;
+        if (step == 2) tri[1].color = (cui_color){ 40, 160, 240, 255 };
+        cui_sw_render(ra, &dd, A, W, H, W * 4, CUI_SW_RGBA);
+        cui_sw_render(rb, &dd, B, W, H, W * 4, CUI_SW_RGBA);
+        CHECK(memcmp(A, B, (size_t)W * H * 4) == 0);
+    }
+    cui_sw_destroy(ra); cui_sw_destroy(rb);
+    free(A); free(B);
+
+    /* Multithreaded parallel vertical scroll-blit parity check (1280x1280 >= 262144 px) */
+    const int LW = 640, LH = 640, PW = 1280, PH = 1280;
+    static const unsigned char marker[4] = { 1, 2, 3, 4 };
+    A = malloc((size_t)PW * PH * 4);
+    B = malloc((size_t)PW * PH * 4);
+    CHECK(A && B);
+    inc_a = cui_sw_create(); inc_b = cui_sw_create();
+    cui_sw_set_incremental(inc_a, true);
+    cui_renderer_iface rif = { NULL, inc_create, inc_update, inc_destroy };
+    cui_ctx *ui = cui_create(&(cui_ctx_desc){ .renderer = rif, .theme = CUI_THEME_LIGHT });
+    cui_set_viewport(ui, (float)LW, (float)LH, 2.0f);
+    cui_input_mouse_move(ui, 320.0f, 320.0f);
+    int mismatches = 0, moved = 0;
+    for (int f = 0; f < 44; f++) {
+        if (f >= 4 && f < 24) cui_input_scroll(ui, 0, -1.0f);
+        if (f >= 24) cui_input_scroll(ui, 0, 1.0f);
+        cui_begin_frame(ui, 1.0f / 60.0f);
+        build_sb_large(ui, NULL);
+        cui_end_frame(ui);
+        const cui_draw_data *ldd = cui_get_draw_data(ui);
+        size_t mark = 0;
+        bool marked = false;
+        if (ldd->scroll_blit_count > 0) {
+            const cui_scroll_blit *sb = &ldd->scroll_blits[0];
+            int mx = (sb->x0 + sb->x1) / 2, my = (sb->y0 + sb->y1) / 2, from = my + sb->dy_px;
+            if (from >= sb->y0 && from < sb->y1) {
+                mark = ((size_t)my * PW + mx) * 4;
+                memcpy(A + ((size_t)from * PW + mx) * 4, marker, 4);
+                marked = true;
+            }
+        }
+        cui_sw_render(inc_a, ldd, A, PW, PH, PW * 4, CUI_SW_RGBA);
+        cui_sw_render(inc_b, ldd, B, PW, PH, PW * 4, CUI_SW_RGBA);
+        if (marked && memcmp(A + mark, marker, 4) == 0) { moved++; memcpy(A + mark, B + mark, 4); }
+        if (memcmp(A, B, (size_t)PW * PH * 4) != 0) mismatches++;
+    }
+    CHECK(mismatches == 0);
+    CHECK(moved > 0);
+    cui_destroy(ui);
+    cui_sw_destroy(inc_a); cui_sw_destroy(inc_b);
+    free(A); free(B);
+}
+
 /* ---- software renderer: empty textures and updates that hang over an edge ---- */
 typedef struct { cui_texture empty, quad; } swtex_ctx;
 static void build_swtex(cui_ctx *ui, void *u) {
@@ -20091,6 +20205,7 @@ int main(void) {
     test_atlas_wide_glyph();
     test_sw_incremental();
     test_sw_scroll_blit();
+    test_sw_hash_and_parallel_scroll_blit();
     test_sw_texture_edges();
     test_emoji_release();
     test_planning();
