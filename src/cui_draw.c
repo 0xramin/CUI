@@ -228,6 +228,225 @@ void cui__draw_rect_part(cui_ctx *ui, cui_rect r, cui_corners rad, cui_rect part
     }
 }
 
+void cui__draw_radial_glow(cui_ctx *ui, cui_rect r, cui_corners rad, cui_vec2 center, float radius, cui_color color) {
+    color = cui_color_of(ui, color);
+    if (color.a == 0 || r.w <= 0 || r.h <= 0 || radius <= 0) return;
+    cui_xform xf = cui__xf(ui);
+    cui_color vc = cui__xa(color, xf.alpha);
+    if (vc.a == 0) return;
+    float s = ui->scale * xf.scale;
+    float ncx = (r.x + r.w * 0.5f) * s + xf.ox, ncy = (r.y + r.h * 0.5f) * s + xf.oy;
+    float nhw = r.w * 0.5f * s, nhh = r.h * 0.5f * s;
+    float maxr = CUI_MIN(nhw, nhh);
+    float rtl = CUI_MIN(rad.tl * s, maxr), rtr = CUI_MIN(rad.tr * s, maxr);
+    float rbr = CUI_MIN(rad.br * s, maxr), rbl = CUI_MIN(rad.bl * s, maxr);
+    float gcx = center.x * s + xf.ox, gcy = center.y * s + xf.oy, gr = radius * s;
+    float bx0 = ncx - nhw - 1.0f, by0 = ncy - nhh - 1.0f, bx1 = ncx + nhw + 1.0f, by1 = ncy + nhh + 1.0f;
+    if (cui__clip_rejects(ui, bx0, by0, bx1, by1)) return;
+    bool clipped = ui->dl.clip_depth < CUI_COUNTOF(ui->dl.clip_stack);
+    if (clipped) {
+        float cx0 = floorf(bx0), cy0 = floorf(by0), cx1 = ceilf(bx1), cy1 = ceilf(by1);
+        cui__push_clip_px(ui, (cui_rect){ cx0, cy0, cx1 - cx0, cy1 - cy0 });
+    }
+    enum { SEG = 36, RINGS = 12 };
+    cui_color ring_col[RINGS];
+    float ring_rad[RINGS];
+    int active_rings = 0;
+    for (int ri = 0; ri < RINGS; ri++) {
+        float t = (float)(ri + 1) / (float)RINGS;
+        float u = 1.0f - t * t;
+        float w = u * u * u;
+        cui_color rc = color;
+        rc.a = (uint8_t)(color.a * w + 0.5f);
+        rc = cui__xa(rc, xf.alpha);
+        ring_col[active_rings] = rc;
+        ring_rad[active_rings] = gr * t;
+        active_rings++;
+        if (rc.a == 0) break;
+    }
+    cui__set_texture(ui, 0);
+    uint32_t base;
+    uint32_t vcount = 1u + (uint32_t)active_rings * SEG;
+    uint32_t icount = ((uint32_t)SEG + (uint32_t)(active_rings - 1) * SEG * 2u) * 3u;
+    cui_vertex *v = cui__reserve(ui, (int)vcount, (int)icount, &base);
+    v[0].x = gcx; v[0].y = gcy;
+    v[0].lx = gcx - ncx; v[0].ly = gcy - ncy;
+    v[0].hw = nhw; v[0].hh = nhh;
+    v[0].r_tl = rtl; v[0].r_tr = rtr; v[0].r_br = rbr; v[0].r_bl = rbl;
+    v[0].border = 0.0f; v[0].mode = (float)CUI_SHADE_RRECT;
+    v[0].color = vc; v[0].border_color = vc;
+    v[0].u = 0.0f; v[0].v = 0.0f;
+    for (int ri = 0; ri < active_rings; ri++) {
+        cui_color rc = ring_col[ri];
+        float rad_px = ring_rad[ri];
+        for (int i = 0; i < SEG; i++) {
+            float a = (2.0f * CUI_PI * (float)i) / (float)SEG;
+            float vx = gcx + cosf(a) * rad_px, vy = gcy + sinf(a) * rad_px;
+            cui_vertex *dst = &v[1 + ri * SEG + i];
+            dst->x = vx; dst->y = vy;
+            dst->lx = vx - ncx; dst->ly = vy - ncy;
+            dst->hw = nhw; dst->hh = nhh;
+            dst->r_tl = rtl; dst->r_tr = rtr; dst->r_br = rbr; dst->r_bl = rbl;
+            dst->border = 0.0f; dst->mode = (float)CUI_SHADE_RRECT;
+            dst->color = rc; dst->border_color = rc;
+            dst->u = 0.0f; dst->v = 0.0f;
+        }
+    }
+    uint32_t *ix = cui__idx(ui, (int)icount);
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < SEG; i++) {
+        uint32_t next = (i + 1) % SEG;
+        ix[k++] = base;
+        ix[k++] = base + 1 + i;
+        ix[k++] = base + 1 + next;
+    }
+    for (uint32_t ri = 1; ri < (uint32_t)active_rings; ri++) {
+        uint32_t prev_off = base + 1 + (ri - 1) * SEG;
+        uint32_t cur_off = base + 1 + ri * SEG;
+        for (uint32_t i = 0; i < SEG; i++) {
+            uint32_t next = (i + 1) % SEG;
+            uint32_t a0 = prev_off + i, a1 = prev_off + next;
+            uint32_t b0 = cur_off + i, b1 = cur_off + next;
+            ix[k++] = a0; ix[k++] = b0; ix[k++] = b1;
+            ix[k++] = a0; ix[k++] = b1; ix[k++] = a1;
+        }
+    }
+    if (clipped) cui_pop_clip(ui);
+}
+
+void cui__draw_lit_border(cui_ctx *ui, cui_rect r, cui_corners rad, cui_vec2 center, float reach, float bw, cui_color color) {
+    color = cui_color_of(ui, color);
+    if (color.a == 0 || r.w <= 0 || r.h <= 0 || reach <= 0 || bw <= 0) return;
+    cui_xform xf = cui__xf(ui);
+    if (xf.alpha <= 0.0f) return;
+    float s = ui->scale * xf.scale;
+    float x0 = r.x * s + xf.ox, y0 = r.y * s + xf.oy;
+    float x1 = (r.x + r.w) * s + xf.ox, y1 = (r.y + r.h) * s + xf.oy;
+    float gcx = center.x * s + xf.ox, gcy = center.y * s + xf.oy;
+    float gr = reach * s;
+    float bpx = CUI_MAX(bw * ui->scale, 1.0f) * xf.scale;
+    if (cui__clip_rejects(ui, x0 - 1.0f, y0 - 1.0f, x1 + 1.0f, y1 + 1.0f)) return;
+    float clx = CUI_CLAMP(gcx, x0, x1), cly = CUI_CLAMP(gcy, y0, y1);
+    float cdx = gcx - clx, cdy = gcy - cly;
+    if (cdx * cdx + cdy * cdy >= gr * gr) return;
+
+    float maxr = CUI_MIN((x1 - x0) * 0.5f, (y1 - y0) * 0.5f);
+    float r_px[4] = {
+        CUI_MIN(rad.tl * s, maxr), CUI_MIN(rad.tr * s, maxr),
+        CUI_MIN(rad.br * s, maxr), CUI_MIN(rad.bl * s, maxr)
+    };
+    float half = CUI_MIN(bpx * 0.5f, maxr);
+    float p = CUI_MAX(0.0f, half - 0.5f);
+    float o = half + 0.5f;
+    float e[4];
+    for (int i = 0; i < 4; i++) e[i] = r_px[i] > half ? r_px[i] : half;
+
+    enum { ARC_SEG = 10, MAX_EDGE_SEG = 64 };
+    typedef struct { float x, y, nx, ny; uint8_t a; } cui__lb_pt;
+    cui__lb_pt *pts = cui__frame_alloc(ui, sizeof(cui__lb_pt) * (size_t)(4 * (ARC_SEG + 1 + MAX_EDGE_SEG)));
+    int npts = 0;
+
+    static const float c_sx[4] = { -1.0f,  1.0f,  1.0f, -1.0f };
+    static const float c_sy[4] = { -1.0f, -1.0f,  1.0f,  1.0f };
+    static const float c_a0[4] = { CUI_PI, 1.5f * CUI_PI, 0.0f, 0.5f * CUI_PI };
+    static const float e_nx[4] = {  0.0f,  1.0f,  0.0f, -1.0f };
+    static const float e_ny[4] = { -1.0f,  0.0f,  1.0f,  0.0f };
+    float cx_arr[4] = { x0 + r_px[0], x1 - r_px[1], x1 - r_px[2], x0 + r_px[3] };
+    float cy_arr[4] = { y0 + r_px[0], y0 + r_px[1], y1 - r_px[2], y1 - r_px[3] };
+    float mx_arr[4] = { x0 + half, x1 - half, x1 - half, x0 + half };
+    float my_arr[4] = { y0 + half, y0 + half, y1 - half, y1 - half };
+    float ex0[4] = { x0 + e[0], x1 - half, x1 - e[2], x0 + half };
+    float ey0[4] = { y0 + half, y0 + e[1], y1 - half, y1 - e[3] };
+    float ex1[4] = { x1 - e[1], x1 - half, x0 + e[3], x0 + half };
+    float ey1[4] = { y0 + half, y1 - e[2], y1 - half, y0 + e[0] };
+    float step_len = CUI_MAX(6.0f * s, 6.0f);
+
+    for (int c = 0; c < 4; c++) {
+        if (r_px[c] > half) {
+            float cr = r_px[c] - half;
+            for (int i = 0; i <= ARC_SEG; i++) {
+                float a = c_a0[c] + (0.5f * CUI_PI * (float)i) / (float)ARC_SEG;
+                float nx = cosf(a), ny = sinf(a);
+                pts[npts].x = cx_arr[c] + nx * cr;
+                pts[npts].y = cy_arr[c] + ny * cr;
+                pts[npts].nx = nx;
+                pts[npts].ny = ny;
+                npts++;
+            }
+        } else {
+            pts[npts].x = mx_arr[c];
+            pts[npts].y = my_arr[c];
+            pts[npts].nx = c_sx[c];
+            pts[npts].ny = c_sy[c];
+            npts++;
+        }
+        float dx = ex1[c] - ex0[c], dy = ey1[c] - ey0[c];
+        float elen = sqrtf(dx * dx + dy * dy);
+        if (elen > 0.5f) {
+            int nseg = (int)ceilf(elen / step_len);
+            nseg = CUI_CLAMP(nseg, 1, MAX_EDGE_SEG);
+            for (int i = 1; i < nseg; i++) {
+                float t = (float)i / (float)nseg;
+                pts[npts].x = ex0[c] + dx * t;
+                pts[npts].y = ey0[c] + dy * t;
+                pts[npts].nx = e_nx[c];
+                pts[npts].ny = e_ny[c];
+                npts++;
+            }
+        }
+    }
+    if (npts < 2) return;
+
+    float base_a = (float)color.a / 255.0f;
+    for (int i = 0; i < npts; i++) {
+        float dx = pts[i].x - gcx, dy = pts[i].y - gcy;
+        float dist = sqrtf(dx * dx + dy * dy);
+        if (dist >= gr) {
+            pts[i].a = 0;
+        } else {
+            float u = 1.0f - dist / gr;
+            float w = u * u * (3.0f - 2.0f * u);
+            float eff_a = (1.0f - expf(-base_a * w)) * xf.alpha;
+            int ia = (int)(eff_a * 255.0f + 0.5f);
+            pts[i].a = (uint8_t)CUI_CLAMP(ia, 0, 255);
+        }
+    }
+
+    int lit_segs = 0;
+    for (int i = 0; i < npts; i++) {
+        if (pts[i].a > 0 || pts[(i + 1) % npts].a > 0) lit_segs++;
+    }
+    if (lit_segs == 0) return;
+
+    cui__set_texture(ui, 0);
+    uint32_t base;
+    cui_vertex *v = cui__reserve(ui, npts * 4, lit_segs * 18, &base);
+    cui_color trans = color;
+    trans.a = 0;
+    for (int i = 0; i < npts; i++) {
+        cui_color lit = color;
+        lit.a = pts[i].a;
+        float x = pts[i].x, y = pts[i].y, nx = pts[i].nx, ny = pts[i].ny;
+        cui_vertex *dst = &v[i * 4];
+        dst[0].x = x + nx * o; dst[0].y = y + ny * o; dst[0].mode = CUI_SHADE_SOLID; dst[0].color = trans;
+        dst[1].x = x + nx * p; dst[1].y = y + ny * p; dst[1].mode = CUI_SHADE_SOLID; dst[1].color = lit;
+        dst[2].x = x - nx * p; dst[2].y = y - ny * p; dst[2].mode = CUI_SHADE_SOLID; dst[2].color = lit;
+        dst[3].x = x - nx * o; dst[3].y = y - ny * o; dst[3].mode = CUI_SHADE_SOLID; dst[3].color = trans;
+    }
+    uint32_t *ix = cui__idx(ui, lit_segs * 18);
+    int out_idx = 0;
+    for (int i = 0; i < npts; i++) {
+        int j = (i + 1) % npts;
+        if (pts[i].a == 0 && pts[j].a == 0) continue;
+        uint32_t a = base + (uint32_t)i * 4, b = base + (uint32_t)j * 4;
+        uint32_t q[18] = { a + 0, b + 0, b + 1, a + 0, b + 1, a + 1,
+                           a + 1, b + 1, b + 2, a + 1, b + 2, a + 2,
+                           a + 2, b + 2, b + 3, a + 2, b + 3, a + 3 };
+        memcpy(ix + out_idx, q, sizeof q);
+        out_idx += 18;
+    }
+}
+
 void cui_draw_rect_gradient(cui_ctx *ui, cui_rect r, cui_corners rad, cui_color top, cui_color bottom) {
     top = cui_color_of(ui, top);
     bottom = cui_color_of(ui, bottom);

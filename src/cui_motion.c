@@ -431,28 +431,25 @@ void cui_gradient_text_ex(cui_ctx *ui, const char *text, const cui_gradient_text
 /* ------------------------------------------------------------------------ */
 
 typedef struct { float hover; float mx, my; bool init; } cui__spot_state;
-typedef struct { float hover, mx, my; cui_color c; bool beam; float t; } cui__spot_paint;
+typedef struct { float hover, mx, my; cui_color c; cui_corners radius; bool beam; float t; } cui__spot_paint;
 
 static void cui__lit_border(cui_ctx *ui, cui_rect r, cui_corners rad, float cx, float cy, float reach, cui_color c) {
-    /* nested bands, each a little brighter: the edge fades out smoothly instead of in three hard steps */
-    enum { B = 12 };
-    for (int i = 0; i < B; i++) {
-        float s = reach * (1.0f - (float)i / B);
-        cui_push_clip(ui, (cui_rect){ cx - s, cy - s, s * 2, s * 2 });
-        cui_draw_rect_border(ui, r, rad, cui__rgba(0, 0, 0, 0), cui_alpha(c, 1.0f / B), 1.5f);
-        cui_pop_clip(ui);
-    }
+    cui__draw_lit_border(ui, r, rad, (cui_vec2){ cx, cy }, reach, 1.5f, c);
 }
 
 static void cui__paint_spot_under(cui_ctx *ui, cui_node *n, void *data) {
     cui__spot_paint *p = data;
     if (p->hover <= 0.01f) return;
-    cui_rect r = n->rect;
+    cui_rect r = n->parent >= 0 ? ui->nodes[n->parent].rect : n->rect;
+    if (r.w <= 2 || r.h <= 2) return;
+    cui_rect inner = { r.x + 1, r.y + 1, r.w - 2, r.h - 2 };
+    cui_corners irad = {
+        CUI_MAX(0.0f, p->radius.tl - 1.0f), CUI_MAX(0.0f, p->radius.tr - 1.0f),
+        CUI_MAX(0.0f, p->radius.br - 1.0f), CUI_MAX(0.0f, p->radius.bl - 1.0f)
+    };
     float R = CUI_MIN(220.0f, CUI_MAX(r.w, r.h) * 0.45f);
-    cui_push_clip(ui, (cui_rect){ r.x + 1, r.y + 1, r.w - 2, r.h - 2 });
-    cui_draw_shadow(ui, (cui_rect){ p->mx - R * 0.5f, p->my - R * 0.5f, R, R }, CUI_CORNERS(R * 0.5f), R * 0.6f, 0, (cui_vec2){ 0, 0 },
-                    cui_alpha(p->c, (ui->mode == CUI_THEME_DARK ? 0.16f : 0.1f) * p->hover));
-    cui_pop_clip(ui);
+    cui__draw_radial_glow(ui, inner, irad, (cui_vec2){ p->mx, p->my }, R * 1.15f,
+                          cui_alpha(p->c, (ui->mode == CUI_THEME_DARK ? 0.16f : 0.1f) * p->hover));
 }
 
 static void cui__paint_spot_over(cui_ctx *ui, cui_node *n, void *data) {
@@ -497,6 +494,7 @@ void cui_spotlight_begin(cui_ctx *ui, const char *id_str, const cui_spotlight_op
     cui__spot_paint *p = cui__frame_alloc(ui, sizeof *p);
     p->hover = st->hover; p->mx = st->mx; p->my = st->my;
     p->c = cui__color_set(o->color) ? cui_color_of(ui, o->color) : (cui__emphasis(ui));
+    p->radius = nd->radius;
     p->beam = o->beam && !cui__still(ui);
     p->t = (float)fmod(ui->time, 10000.0);
     nd->paint = cui__paint_spot_over;   /* the lit edge, above the content */

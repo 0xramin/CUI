@@ -237,6 +237,12 @@ void cui__draw_check(cui_ctx *ui, cui_rect r, float t, float thickness, cui_colo
 void cui__draw_top_light(cui_ctx *ui, cui_rect r, cui_corners rad, float alpha);
 /* The part of cui_draw_rect(ui, r, rad, fill) that is inside `part`, whose own edges stay soft. */
 void cui__draw_rect_part(cui_ctx *ui, cui_rect r, cui_corners rad, cui_rect part, cui_color fill);
+/* Draws a soft radial glow centered at `center` with radius `radius`, clipped exactly
+ * to the rounded rectangle (r, rad) using CUI_SHADE_RRECT's signed distance field. */
+void cui__draw_radial_glow(cui_ctx *ui, cui_rect r, cui_corners rad, cui_vec2 center, float radius, cui_color color);
+/* Draws a rounded-rectangle border lit continuously by a radial falloff centered at
+ * `center` with radius `reach` in a single CUI_SHADE_SOLID draw command. */
+void cui__draw_lit_border(cui_ctx *ui, cui_rect r, cui_corners rad, cui_vec2 center, float reach, float bw, cui_color color);
 void cui__draw_sheen(cui_ctx *ui, cui_rect r, cui_corners rad, float k);
 void cui__draw_spinner(cui_ctx *ui, cui_vec2 center, float radius, float thickness, cui_color c);
 void cui__draw_focus_ring(cui_ctx *ui, cui_rect r, cui_corners radius, float alpha);

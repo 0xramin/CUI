@@ -19148,6 +19148,118 @@ static void test_sw_incremental(void) {
     free(A); free(B);
 }
 
+typedef struct { bool beam; } spot_chk_ctx;
+static void build_spot_chk(cui_ctx *ui, void *u) {
+    spot_chk_ctx *sc = u;
+    cui_column(ui, .pad = 40, .width = CUI_FILL, .height = CUI_FILL) {
+        cui_spotlight(ui, "spot_chk", .width = CUI_PX(320), .height = CUI_PX(140), .beam = sc->beam) {
+        }
+    }
+}
+static float spot_sd_rrect(float px, float py, float hw, float hh, float r) {
+    float qx = fabsf(px) - hw + r, qy = fabsf(py) - hh + r;
+    float mx = qx > 0.0f ? qx : 0.0f, my = qy > 0.0f ? qy : 0.0f;
+    float out = sqrtf(mx * mx + my * my);
+    float in = qx > qy ? qx : qy;
+    if (in > 0.0f) in = 0.0f;
+    return out + in - r;
+}
+static int spot_luma(const unsigned char *px) {
+    return (px[0] * 299 + px[1] * 587 + px[2] * 114 + 500) / 1000;
+}
+static void test_spotlight_clip_and_smooth(void) {
+    printf("spotlight: glow clips to rounded corners, glow and lit border are smooth and match incremental\n");
+    const float lw = 480.0f, lh = 260.0f, scale = 2.0f;
+    const int W = (int)(lw * scale), H = (int)(lh * scale), stride = W * 4;
+    const size_t nbytes = (size_t)stride * (size_t)H;
+    unsigned char *buf_inc = calloc(1, nbytes);
+    unsigned char *buf_full = calloc(1, nbytes);
+    unsigned char *buf_base = calloc(1, nbytes);
+    CHECK(buf_inc && buf_full && buf_base);
+
+    inc_a = cui_sw_create(); inc_b = cui_sw_create();
+    cui_sw_set_incremental(inc_a, true);
+    cui_sw_set_incremental(inc_b, false);
+    cui_renderer_iface r = { NULL, inc_create, inc_update, inc_destroy };
+    cui_ctx *ui = cui_create(&(cui_ctx_desc){ .renderer = r, .theme = CUI_THEME_LIGHT });
+    cui_set_viewport(ui, lw, lh, scale);
+
+    spot_chk_ctx sc = { false };
+    cui_input_mouse_move(ui, -100.0f, -100.0f);
+    cui_begin_frame(ui, 1.0f / 60.0f);
+    build_spot_chk(ui, &sc);
+    cui_end_frame(ui);
+    cui_sw_render(inc_b, cui_get_draw_data(ui), buf_base, W, H, stride, CUI_SW_RGBA);
+
+    sc.beam = true;
+    float mx = 60.0f, my = 60.0f;
+    for (int f = 0; f < 40; f++) {
+        cui_input_mouse_move(ui, mx, my);
+        cui_begin_frame(ui, 1.0f / 60.0f);
+        build_spot_chk(ui, &sc);
+        cui_end_frame(ui);
+        cui_sw_render(inc_a, cui_get_draw_data(ui), buf_inc, W, H, stride, CUI_SW_RGBA);
+    }
+    for (int f = 0; f < 10; f++) {
+        mx = 58.0f + (float)f * 2.0f;
+        my = 58.0f + (float)f * 1.5f;
+        cui_input_mouse_move(ui, mx, my);
+        cui_begin_frame(ui, 1.0f / 60.0f);
+        build_spot_chk(ui, &sc);
+        cui_end_frame(ui);
+        cui_sw_render(inc_a, cui_get_draw_data(ui), buf_inc, W, H, stride, CUI_SW_RGBA);
+    }
+    const cui_draw_data *dd = cui_get_draw_data(ui);
+    cui_sw_render(inc_b, dd, buf_full, W, H, stride, CUI_SW_RGBA);
+    CHECK(memcmp(buf_inc, buf_full, nbytes) == 0);
+    CHECK(dd->command_count <= 5);
+
+    const float rad_px = cui_theme_get(ui)->radius_panel * scale;
+    const float cx = (40.0f + 160.0f) * scale, cy = (40.0f + 70.0f) * scale;
+    const float hw = 160.0f * scale, hh = 70.0f * scale;
+    int bleed_px = 0;
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            if (spot_sd_rrect((float)x + 0.5f - cx, (float)y + 0.5f - cy, hw, hh, rad_px) > 1.0f) {
+                const unsigned char *pa = buf_full + (size_t)y * stride + (size_t)x * 4u;
+                const unsigned char *pb = buf_base + (size_t)y * stride + (size_t)x * 4u;
+                if (pa[0] != pb[0] || pa[1] != pb[1] || pa[2] != pb[2]) bleed_px++;
+            }
+        }
+    }
+    CHECK(bleed_px == 0);
+
+    int gy = (int)(my * scale), gx0 = (int)(mx * scale), gx1 = (int)((40.0f + 320.0f - 10.0f) * scale);
+    int glow_max_step = 0, glow_min_l = 255, glow_max_l = 0, prev_l = -1;
+    for (int x = gx0; x <= gx1; x++) {
+        int l = spot_luma(buf_full + (size_t)gy * stride + (size_t)x * 4u);
+        if (l < glow_min_l) glow_min_l = l;
+        if (l > glow_max_l) glow_max_l = l;
+        if (prev_l >= 0 && abs(l - prev_l) > glow_max_step) glow_max_step = abs(l - prev_l);
+        prev_l = l;
+    }
+    CHECK(glow_min_l < glow_max_l);
+    CHECK(glow_max_step <= 2);
+
+    int by = (int)(40.0f * scale + 1.0f);
+    int bx0 = (int)(40.0f * scale + rad_px + 2.0f), bx1 = (int)((40.0f + 320.0f) * scale - rad_px - 2.0f);
+    int border_max_step = 0, border_min_l = 255, border_max_l = 0;
+    prev_l = -1;
+    for (int x = bx0; x <= bx1; x++) {
+        int l = spot_luma(buf_full + (size_t)by * stride + (size_t)x * 4u);
+        if (l < border_min_l) border_min_l = l;
+        if (l > border_max_l) border_max_l = l;
+        if (prev_l >= 0 && abs(l - prev_l) > border_max_step) border_max_step = abs(l - prev_l);
+        prev_l = l;
+    }
+    CHECK(border_min_l < border_max_l);
+    CHECK(border_max_step <= 2);
+
+    cui_destroy(ui);
+    cui_sw_destroy(inc_a); cui_sw_destroy(inc_b);
+    free(buf_inc); free(buf_full); free(buf_base);
+}
+
 typedef struct { int kind; int frame; bool hl; float clip_w; } sb_ctx;
 static void build_sb(cui_ctx *ui, void *u) {
     sb_ctx *s = u;
@@ -20082,6 +20194,7 @@ int main(void) {
     test_atlas_shrink();
     test_atlas_wide_glyph();
     test_sw_incremental();
+    test_spotlight_clip_and_smooth();
     test_sw_scroll_blit();
     test_sw_texture_edges();
     test_emoji_release();
