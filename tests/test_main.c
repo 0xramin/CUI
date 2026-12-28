@@ -19282,19 +19282,20 @@ static void test_sw_blend_simd_exact(void) {
     cui_sw_renderer *sw = cui_sw_create();
     cui_sw_set_threads(sw, 1);
     cui_renderer_iface rf = cui_sw_iface(sw);
-    uint8_t *px = malloc(256 * 4);
-    uint8_t bg_rgba[256 * 4];
+    uint8_t *px = malloc(512 * 4);
+    uint8_t bg_rgba[512 * 4];
     CHECK(px);
-    for (int x = 0; x < 256; x++) {
-        bg_rgba[x * 4 + 0] = (uint8_t)x;
+    for (int x = 0; x < 512; x++) {
+        bg_rgba[x * 4 + 0] = (uint8_t)(x & 255);
         bg_rgba[x * 4 + 1] = (uint8_t)((x * 3) & 255);
-        bg_rgba[x * 4 + 2] = (uint8_t)(255 - x);
+        bg_rgba[x * 4 + 2] = (uint8_t)(255 - (x & 255));
         bg_rgba[x * 4 + 3] = 255;
     }
     uint8_t r8[256];
     for (int i = 0; i < 256; i++) r8[i] = (uint8_t)i;
-    cui_texture tbg = rf.texture_create(rf.user, 256, 1, CUI_TEXTURE_RGBA8, bg_rgba);
+    cui_texture tbg = rf.texture_create(rf.user, 512, 1, CUI_TEXTURE_RGBA8, bg_rgba);
     cui_texture t8 = rf.texture_create(rf.user, 256, 1, CUI_TEXTURE_R8, r8);
+    static const int run_lens[] = { 7, 256, 512 };
     for (int fmt_i = 0; fmt_i < 2; fmt_i++) {
         cui_sw_format fmt = fmt_i ? CUI_SW_BGRA : CUI_SW_RGBA;
         int ri = fmt_i ? 2 : 0, bi = fmt_i ? 0 : 2;
@@ -19302,15 +19303,15 @@ static void test_sw_blend_simd_exact(void) {
             for (size_t ai = 0; ai < sizeof alphas / sizeof alphas[0]; ai++) {
                 cui_color fg = { colors[ci][0], colors[ci][1], colors[ci][2], (uint8_t)alphas[ai] };
                 float cr = fg.r / 255.0f, cg = fg.g / 255.0f, cb = fg.b / 255.0f, ca = fg.a / 255.0f;
-                for (int run_i = 0; run_i < 2; run_i++) {
-                    int n = run_i ? 256 : 7;
+                for (int run_i = 0; run_i < 3; run_i++) {
+                    int n = run_lens[run_i];
                     cui_vertex v[8];
                     memset(v, 0, sizeof v);
                     v[0].x = 0; v[0].y = 0; v[0].u = 0; v[0].v = 0;
-                    v[1].x = 256; v[1].y = 0; v[1].u = 1; v[1].v = 0;
-                    v[2].x = 256; v[2].y = 1; v[2].u = 1; v[2].v = 1;
+                    v[1].x = 512; v[1].y = 0; v[1].u = 1; v[1].v = 0;
+                    v[2].x = 512; v[2].y = 1; v[2].u = 1; v[2].v = 1;
                     v[3].x = 0; v[3].y = 1; v[3].u = 0; v[3].v = 1;
-                    for (int k = 0; k < 4; k++) { v[k].mode = CUI_SHADE_IMAGE; v[k].color = (cui_color){255,255,255,255}; v[k].hw = 256.0f; v[k].hh = 256.0f; }
+                    for (int k = 0; k < 4; k++) { v[k].mode = CUI_SHADE_IMAGE; v[k].color = (cui_color){255,255,255,255}; v[k].hw = 512.0f; v[k].hh = 512.0f; }
                     v[4].x = 0; v[4].y = 0;
                     v[5].x = (float)n; v[5].y = 0;
                     v[6].x = (float)n; v[6].y = 1;
@@ -19318,11 +19319,11 @@ static void test_sw_blend_simd_exact(void) {
                     for (int k = 4; k < 8; k++) { v[k].mode = CUI_SHADE_SOLID; v[k].color = fg; }
                     uint32_t ix[12] = { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 };
                     cui_draw_cmd cmds[2] = {
-                        { { 0, 0, 256, 1 }, tbg, 0, 6 },
+                        { { 0, 0, 512, 1 }, tbg, 0, 6 },
                         { { 0, 0, (float)n, 1 }, 0, 6, 6 },
                     };
-                    cui_draw_data dd = { v, 8, ix, 12, cmds, 2, 256, 1, { 0, 0, 0, 255 }, t8, NULL, 0 };
-                    cui_sw_render(sw, &dd, px, 256, 1, 256 * 4, fmt);
+                    cui_draw_data dd = { v, 8, ix, 12, cmds, 2, 512, 1, { 0, 0, 0, 255 }, t8, NULL, 0 };
+                    cui_sw_render(sw, &dd, px, 512, 1, 512 * 4, fmt);
                     for (int x = 0; x < n; x++) {
                         uint8_t br = bg_rgba[x * 4 + 0], bg_ = bg_rgba[x * 4 + 1], bb = bg_rgba[x * 4 + 2];
                         uint8_t er = br, eg = bg_, eb = bb, ea = 255;

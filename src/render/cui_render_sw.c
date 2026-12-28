@@ -665,11 +665,8 @@ static void cui__raster_tri(const cui__sw_job *job, const cui_vertex *a, const c
                 float al = ca * cov;
                 o.r = cr * al; o.g = cg * al; o.b = cb * al; o.a = al;
             } else {
-                float d = -1e6f;
-                if (!(mode == CUI_SHADE_DITHER && hw >= 1e5f && hh >= 1e5f)) {
-                    float lx = a->lx * w0 + b->lx * w1 + c->lx * w2, ly = a->ly * w0 + b->ly * w1 + c->ly * w2;
-                    d = cui__sd_rrect(lx, ly, hw, hh, rtl, rtr, rbr, rbl);
-                }
+                float lx = a->lx * w0 + b->lx * w1 + c->lx * w2, ly = a->ly * w0 + b->ly * w1 + c->ly * w2;
+                float d = cui__sd_rrect(lx, ly, hw, hh, rtl, rtr, rbr, rbl);
                 if (mode == CUI_SHADE_RRECT) {
                     float outer = cui__sat(0.5f - d);
                     if (outer <= 0) continue;
@@ -684,7 +681,7 @@ static void cui__raster_tri(const cui__sw_job *job, const cui_vertex *a, const c
                     o.r = cr * al; o.g = cg * al; o.b = cb * al; o.a = al;
                 } else if (mode == CUI_SHADE_DITHER) {
                     /* color alpha is the density, border the floor, border color the dot */
-                    float cov = (hw >= 1e5f && hh >= 1e5f) ? 1.0f : cui__sat(0.5f - d);
+                    float cov = cui__sat(0.5f - d);
                     if (cov <= 0) continue;
                     float t = cui__sw_bayer(a->u * w0 + b->u * w1 + c->u * w2, a->v * w0 + b->v * w1 + c->v * w2);
                     if (t < bw || t >= ca) continue;
@@ -756,7 +753,7 @@ static bool cui__raster_quad(const cui__sw_job *job, const cui_vertex *v0, const
             if (text_exact && tex->fmt == CUI_TEXTURE_R8) {
                 if (tyi < 0 || tyi >= tex->h) continue;
                 const uint8_t *trow = tex->data + (size_t)tyi * (size_t)tex->w;
-                bool solid_ca = ca >= 0.9995f;
+                bool solid_ca = ca >= 1.0f;
                 uint32_t col32;
                 memcpy(&col32, opaque, 4);
                 for (int x = x0; x < x1; x++) {
