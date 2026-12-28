@@ -5,9 +5,18 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+static double now_s(void) { LARGE_INTEGER f, c; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return (double)c.QuadPart / (double)f.QuadPart; }
+#else
 #ifdef __linux__
 #include <dirent.h>
+#endif
 #include <time.h>
+static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 #endif
 
 static int failures;
@@ -100,6 +109,23 @@ static void test_thread_count(void) {
     cui_app_destroy(app);   /* with the threads still there */
 }
 
+static void test_paced_frames(void) {
+    for (int mode = 0; mode < 2; mode++) {
+        cui_app *app = cui_app_create(&(cui_app_desc){
+            .title = "CUI software pacing test", .width = 320, .height = 240, .hidden = true,
+            .renderer = CUI_RENDERER_SOFTWARE, .no_vsync = (mode == 1)
+        });
+        expect(app != NULL, mode == 0 ? "create paced window" : "create unpaced window");
+        if (!app) continue;
+        bool drawn = cui_app_frame(app);
+        double t0 = now_s();
+        for (int i = 0; drawn && i < 8; i++) drawn = draw_frame(app, i);
+        double elapsed = now_s() - t0;
+        cui_app_destroy(app);
+        expect(drawn && elapsed < 1.0, mode == 0 ? "paced software frames advance cleanly" : "no_vsync software frames advance cleanly");
+    }
+}
+
 int main(void) {
 #if !defined(_WIN32) && !defined(__APPLE__)
     if (!getenv("DISPLAY") && !getenv("WAYLAND_DISPLAY")) {
@@ -109,5 +135,6 @@ int main(void) {
 #endif
     test_first_frame_does_not_wait();
     test_thread_count();
+    test_paced_frames();
     return failures != 0;
 }
